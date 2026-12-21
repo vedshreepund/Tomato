@@ -1,0 +1,41 @@
+{
+  "name": "tomato-dispatch",
+  "version": "2.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "tsc && node dist/scripts/build-assets.js",
+    "typecheck": "tsc --noEmit",
+    "check": "npm run typecheck",
+    "start": "node dist/backend/src/server.js",
+    "worker": "node dist/backend/src/workers/dispatch.worker.js",
+    "worker:notify": "node dist/backend/src/workers/notification.worker.js",
+    "migrate": "node dist/backend/src/db/migrate.js",
+    "test": "npm run build && node --env-file=.env.example --test dist/backend/tests/*.test.js",
+    "simulate": "node dist/scripts/simulator.js",
+    "audit": "node dist/scripts/audit.js",
+    "maintenance": "node dist/scripts/maintenance.js --watch"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "dependencies": {
+    "bcryptjs": "^3.0.2",
+    "cors": "^2.8.5",
+    "express": "^5.1.0",
+    "helmet": "^8.1.0",
+    "jsonwebtoken": "^9.0.2",
+    "pg": "^8.16.0",
+    "redis": "^5.0.0",
+    "swagger-ui-dist": "^5.36.0",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/cors": "^2.8.19",
+    "@types/express": "^5.0.6",
+    "@types/jsonwebtoken": "^9.0.10",
+    "@types/node": "^26.6.12",
+    "@types/pg": "^8.23.1",
+    "typescript": "^7.1.2"
+  }
+}

@@ -1,0 +1,11 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Tomato — Dispatch Console</title><link rel="stylesheet" href="styles.css"></head><body>
+<header><div class="brand">tomato<span>.</span></div><a href="/docs">API documentation ↗</a></header>
+<main><section class="hero"><p class="eyebrow">LIVE DELIVERY OPERATIONS</p><h1>Order to doorstep.</h1><p>Test the order lifecycle, dispatch, live location and grounded support.</p></section>
+<div class="grid">
+<section class="panel"><h2><span>01</span> Setup demo</h2><p>Seed a customer, restaurant and two riders using the evaluation hook.</p><button id="seed">Create demo actors</button><p id="actors" class="muted">No actors created</p></section>
+<section class="panel"><h2><span>02</span> Order lifecycle</h2><div class="actions"><button id="place">Place order</button><button id="pay" disabled>Payment via signed CLI</button><button id="accept">Restaurant accepts</button><button id="ready">Mark ready</button><button id="offer">Check &amp; accept offer</button><button id="pickup">Pick up</button><button id="deliver">Deliver</button></div><p>Order ID</p><code id="orderId">—</code></section>
+<section class="panel"><h2><span>03</span> Rider tracking</h2><div class="stat"><b id="status">—</b><span id="eta">ETA —</span></div><div class="map"><div class="route"></div><div class="location" id="pin"></div><p id="position">Waiting for rider location</p></div><div class="actions"><button id="track">Subscribe</button><button id="ping">Send location</button></div></section>
+<section class="panel"><h2><span>04</span> Customer support</h2><label for="question">Ask about your order</label><input id="question" value="Why is my order late?"><button id="ask">Ask Tomato</button><div class="answer" id="answer">Responses are based on recorded order facts.</div></section>
+</div>
+<section class="panel log-panel"><h2>Activity log</h2><pre id="log">Ready.</pre></section></main>
+<script type="module" src="app.js"></script></body></html>

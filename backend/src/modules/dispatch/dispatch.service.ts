@@ -1,0 +1,87 @@
+import type pg from 'pg';
+import { pool,tx,enqueue,recordEvent } from '../../db/index.js';
+import { env } from '../../config/env.js';
+import { nearestOnline,isOnline,type Candidate } from '../riders/location.service.js';
+import { fail } from '../../middleware/http.js';
+import { publicOrder } from '../orders/order.service.js';
+import { retryDelay } from './retry.js';
+import { log } from '../../observability/log.js';
+import type { JobRow,OrderRow,RiderRow,OfferRow } from '../../types.js';
+export async function prepareCandidates(job:JobRow):Promise<Candidate[]>{
+ if(job.kind!=='DISPATCH')return [];
+ const {rows:[o]}=await pool.query<OrderRow>('SELECT pickup_lat,pickup_lng,status,assigned_rider_id FROM orders WHERE id=$1',[job.order_id]);
+ if(!o||o.status!=='READY'||o.assigned_rider_id)return [];
+ return nearestOnline(o.pickup_lat,o.pickup_lng,env.DISPATCH_RADIUS_KM,job.payload.search_limit??500);
+}
+async function dispatch(c:pg.PoolClient,o:OrderRow,candidates:Candidate[],job:JobRow){
+ if(o.status!=='READY'||o.assigned_rider_id)return;
+ if((await c.query("SELECT 1 FROM offers WHERE order_id=$1 AND status='PENDING'",[o.id])).rowCount)return;
+ const {rows:recent}=await c.query<{rider_id:string}>("SELECT DISTINCT rider_id FROM offers WHERE order_id=$1 AND created_at>clock_timestamp()-interval '90 seconds'",[o.id]);
+ const skip=new Set(recent.map(x=>x.rider_id));
+ const ids=candidates.map(x=>x.id).filter(id=>!skip.has(id));
+ const {rows:[r]}=ids.length?await c.query<RiderRow>(`SELECT r.* FROM unnest($1::uuid[]) WITH ORDINALITY AS candidate(id,position)
+  JOIN riders r ON r.id=candidate.id WHERE r.active_load+r.reserved_load<r.capacity
+  ORDER BY candidate.position LIMIT 1 FOR UPDATE OF r SKIP LOCKED`,[ids]):{rows:[]};
+ if(r){
+  await c.query('UPDATE riders SET reserved_load=reserved_load+1 WHERE id=$1',[r.id]);
+  const {rows:[offer]}=await c.query<OfferRow>(`INSERT INTO offers(order_id,rider_id,expires_at)
+    VALUES($1,$2,clock_timestamp()+($3::integer*interval '1 second')) RETURNING *`,[o.id,r.id,env.OFFER_TIMEOUT_SECONDS]);
+  await enqueue(c,'EXPIRE',o.id,{offer_id:offer!.id},env.OFFER_TIMEOUT_SECONDS);
+  await recordEvent(c,o.id,'OFFER_CREATED');
+  return;
+ }
+ const count=(job.payload.retry_count??0)+1;
+ const reason=candidates.length?'NO_ELIGIBLE_CAPACITY':'NO_ONLINE_RIDERS';
+ const delay=retryDelay(count);
+ await enqueue(c,'DISPATCH',o.id,{retry_count:count,search_limit:Math.min(5000,(job.payload.search_limit??500)*2)},delay);
+ if(count>=env.DISPATCH_ALERT_THRESHOLD){
+  await c.query(`INSERT INTO dispatch_alerts(order_id,failure_count,reason) VALUES($1,$2,$3)
+  ON CONFLICT(order_id) DO UPDATE SET failure_count=EXCLUDED.failure_count,reason=EXCLUDED.reason,last_seen_at=clock_timestamp(),resolved_at=NULL`,[o.id,count,reason]);
+  if(count===env.DISPATCH_ALERT_THRESHOLD)log('warn','dispatch_alert',{order_id:o.id,retry_count:count,reason,next_retry_seconds:delay});
+ }
+}
+async function expire(c:pg.PoolClient,o:OrderRow,offerId:string){
+ const {rows:[f]}=await c.query<OfferRow>("SELECT *,expires_at<=clock_timestamp() AS expired FROM offers WHERE id=$1 AND order_id=$2 FOR UPDATE",[offerId,o.id]);
+ if(!f||f.status!=='PENDING')return;
+ if(!f.expired){await enqueue(c,'EXPIRE',o.id,{offer_id:f.id},1);return;}
+ await c.query("UPDATE offers SET status='EXPIRED',resolved_at=clock_timestamp() WHERE id=$1",[f.id]);
+ await c.query('UPDATE riders SET reserved_load=reserved_load-1 WHERE id=$1',[f.rider_id]);
+ if(o.status==='READY'&&!o.assigned_rider_id)await enqueue(c,'DISPATCH',o.id);
+ await recordEvent(c,o.id,'OFFER_EXPIRED');
+}
+export async function processDispatchJob(job:JobRow,candidates:Candidate[]){
+ return tx(async c=>{
+  const {rows:[locked]}=await c.query<JobRow>('SELECT * FROM jobs WHERE id=$1 AND lease_token=$2 AND completed_at IS NULL FOR UPDATE',[job.id,job.lease_token]);
+  if(!locked)return false;
+  const {rows:[o]}=await c.query<OrderRow>('SELECT * FROM orders WHERE id=$1 FOR UPDATE',[job.order_id]);
+  if(o){
+   if(job.kind==='DISPATCH')await dispatch(c,o,candidates,job);
+   if(job.kind==='EXPIRE'&&job.payload.offer_id)await expire(c,o,job.payload.offer_id);
+  }
+  await c.query('UPDATE jobs SET completed_at=clock_timestamp(),lease_until=NULL WHERE id=$1',[job.id]);
+  return true;
+ });
+}
+export async function acceptOffer(riderId:string,offerId:string){
+ // Accepted retries return the same assignment even if current rider location has aged.
+ const {rows:[previous]}=await pool.query<{order_id:string;status:string}>('SELECT order_id,status FROM offers WHERE id=$1 AND rider_id=$2',[offerId,riderId]);
+ if(!previous)fail(404,'OFFER_NOT_FOUND','Offer not found');
+ if(previous.status!=='ACCEPTED'&&!await isOnline(riderId))fail(409,'RIDER_OFFLINE','Send a fresh rider location first');
+ return tx(async c=>{
+  const {rows:[o]}=await c.query<OrderRow>('SELECT * FROM orders WHERE id=$1 FOR UPDATE',[previous.order_id]);
+  const {rows:[f]}=await c.query<OfferRow>('SELECT *,expires_at<=clock_timestamp() AS expired FROM offers WHERE id=$1 FOR UPDATE',[offerId]);
+  if(!o||!f)fail(404,'OFFER_NOT_FOUND','Offer not found');
+  if(f.status==='ACCEPTED'&&o.assigned_rider_id===riderId)return publicOrder(o);
+  if(f.status!=='PENDING'||f.expired)fail(409,'OFFER_EXPIRED','Offer no longer available');
+  if(o.status!=='READY'||o.assigned_rider_id)fail(409,'ORDER_UNAVAILABLE','Order already assigned or no longer ready');
+  const {rows:[r]}=await c.query<RiderRow>(`UPDATE riders SET reserved_load=reserved_load-1,active_load=active_load+1
+    WHERE id=$1 AND reserved_load>0 AND active_load<capacity RETURNING id`,[riderId]);
+  if(!r)fail(409,'CAPACITY_EXCEEDED','Rider capacity unavailable');
+  const {rowCount}=await c.query("UPDATE offers SET status='ACCEPTED',resolved_at=clock_timestamp() WHERE id=$1 AND status='PENDING' AND expires_at>clock_timestamp()",[offerId]);
+  if(!rowCount)fail(409,'OFFER_EXPIRED','Offer deadline passed');
+  const {rows:[updated]}=await c.query<OrderRow>('UPDATE orders SET assigned_rider_id=$2,assigned_at=clock_timestamp(),updated_at=clock_timestamp() WHERE id=$1 RETURNING *',[o.id,riderId]);
+  await c.query('UPDATE dispatch_alerts SET resolved_at=clock_timestamp() WHERE order_id=$1 AND resolved_at IS NULL',[o.id]);
+  await recordEvent(c,o.id,'RIDER_ASSIGNED',{rider_id:riderId});
+  return publicOrder(updated!);
+ });
+}

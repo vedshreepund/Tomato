@@ -1,0 +1,42 @@
+name: dispatch-ci
+on: [push, pull_request]
+jobs:
+  core:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm audit --omit=dev --audit-level=high
+      - run: cp .env.example .env
+      - run: docker compose up -d --build --scale api=2 --scale worker=2 --scale notifier=2
+      - run: |
+          for i in $(seq 1 60); do
+            if curl -fsS http://localhost:3000/ready; then exit 0; fi
+            sleep 2
+          done
+          exit 1
+      - run: RUN_INTEGRATION=1 npm test
+      - run: SIM_RIDERS=100 SIM_ORDERS=300 SIM_SECONDS=120 npm run simulate
+      - run: docker compose exec -T --index 1 api node dist/scripts/audit.js
+      - name: Readiness fails promptly during Redis outage
+        run: |
+          docker compose stop redis
+          code=$(curl -sS -m 5 -o /dev/null -w '%{http_code}' http://localhost:3000/ready)
+          test "$code" = "503"
+          docker compose start redis
+          for i in $(seq 1 30); do
+            if curl -fsS -m 5 http://localhost:3000/ready; then exit 0; fi
+            sleep 2
+          done
+          exit 1
+      - if: failure()
+        run: docker compose logs --tail=500 --no-color
+      - if: always()
+        run: docker compose down -v

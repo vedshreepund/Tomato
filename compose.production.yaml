@@ -1,0 +1,40 @@
+# External managed PostgreSQL/Redis and privately networked API. Terminate TLS at a trusted LB.
+# Use: docker compose --env-file .env.production -f compose.production.yaml up -d --build --scale api=2 --scale worker=2
+x-runtime: &runtime
+  image: tomato-dispatch:production
+  env_file: .env.production
+  restart: unless-stopped
+services:
+  migrate:
+    image: tomato-dispatch:production
+    build: .
+    env_file: .env.production
+    command: npm run migrate
+  api:
+    <<: *runtime
+    build: .
+    expose: ["3000"]
+    depends_on:
+      migrate: {condition: service_completed_successfully}
+  worker:
+    <<: *runtime
+    command: npm run worker
+    depends_on:
+      migrate: {condition: service_completed_successfully}
+  notifier:
+    <<: *runtime
+    command: npm run worker:notify
+    depends_on:
+      migrate: {condition: service_completed_successfully}
+  maintenance:
+    <<: *runtime
+    command: npm run maintenance
+    depends_on:
+      migrate: {condition: service_completed_successfully}
+  proxy:
+    image: nginx:1.28-alpine
+    # Loopback only. Place a local TLS ingress in front, or customize private network ingress.
+    ports: ["127.0.0.1:8080:80"]
+    volumes: ["./infra/nginx/default.conf:/etc/nginx/conf.d/default.conf:ro"]
+    depends_on: [api]
+    restart: unless-stopped
