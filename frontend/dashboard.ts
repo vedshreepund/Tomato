@@ -84,7 +84,7 @@ async function track(id:string,out:HTMLElement){
    for(const line of lines)if(line.startsWith('data:')){
     const t:TrackingPayload=JSON.parse(line.slice(5));
     delay=1000;
-    out.textContent=[label(t.status),label(t.payment_status),t.eta_seconds==null?'ETA unavailable':Math.ceil(t.eta_seconds/60)+' min',
+    out.textContent=[label(t.status),label(t.payment_status),t.eta_seconds==null?'ETA unavailable':'Estimated '+Math.ceil(t.eta_seconds/60)+' min',
      t.rider_location?(t.rider_online?'Rider at ':'Last seen at ')+point(t.rider_location):''].filter(Boolean).join(' · ');
     if(['CANCELLED','DELIVERED'].includes(t.status))return;
    }

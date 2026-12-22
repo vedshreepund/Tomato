@@ -8,11 +8,17 @@ import { publicOrder } from '../orders/order.service.js';
 import { retryDelay } from './retry.js';
 import { log } from '../../observability/log.js';
 import type { JobRow,OrderRow,RiderRow,OfferRow } from '../../types.js';
+export function pressurePolicy(surge:boolean){
+ return {radius:env.DISPATCH_RADIUS_KM*(surge?1.5:1),detour:surge?900:600};
+}
 export async function prepareCandidates(job:JobRow):Promise<Candidate[]>{
  if(job.kind!=='DISPATCH')return [];
  const {rows:[o]}=await pool.query<OrderRow>('SELECT id,drop_lat,drop_lng,pickup_lat,pickup_lng,status,assigned_rider_id FROM orders WHERE id=$1',[job.order_id]);
  if(!o||o.status!=='READY'||o.assigned_rider_id)return [];
- const candidates=await nearestOnline(o.pickup_lat,o.pickup_lng,env.DISPATCH_RADIUS_KM,job.payload.search_limit??500);
+ const pressure=await pool.query(`SELECT 1 FROM zone_pressure WHERE x=floor($1::float8*50) AND y=floor($2::float8*50)
+  AND waiting >= $3 AND oldest<=now()-$4::int*interval '1 second'`,[o.pickup_lat,o.pickup_lng,env.SURGE_MIN_WAITING,env.SURGE_AGE_SECONDS]);
+ const surge=!!pressure.rowCount,{radius,detour}=pressurePolicy(surge);
+ const candidates=(await nearestOnline(o.pickup_lat,o.pickup_lng,radius,job.payload.search_limit??500)).map(c=>({...c,surge}));
  if(env.ROUTE_BATCHING==='false'||!candidates.length)return candidates;
  const active=await pool.query<OrderRow>(`SELECT id,status,assigned_rider_id,pickup_lat,pickup_lng,drop_lat,drop_lng FROM orders
  WHERE assigned_rider_id=ANY($1::uuid[]) AND status IN ('READY','PICKED_UP')`,[candidates.map(c=>c.id)]);
@@ -21,7 +27,7 @@ export async function prepareCandidates(job:JobRow):Promise<Candidate[]>{
  const shortlist=candidates.filter(c=>busy.has(c.id)).slice(0,16);
  await Promise.all(shortlist.map(async c=>{
   const origin=await getLocation(c.id);
-  if(origin&&batchFits(origin,busy.get(c.id)!,o))permitted.add(c.id);
+  if(origin&&batchFits(origin,busy.get(c.id)!,o,detour))permitted.add(c.id);
  }));
  return candidates.filter(c=>!busy.has(c.id)||permitted.has(c.id)).map(c=>({...c,batchOrder:busy.get(c.id)?.id}));
 }
@@ -42,7 +48,7 @@ async function dispatch(c:pg.PoolClient,o:OrderRow,candidates:Candidate[],job:Jo
   const {rows:[offer]}=await c.query<OfferRow>(`INSERT INTO offers(order_id,rider_id,expires_at)
     VALUES($1,$2,clock_timestamp()+($3::integer*interval '1 second')) RETURNING *`,[o.id,r.id,env.OFFER_TIMEOUT_SECONDS]);
   await enqueue(c,'EXPIRE',o.id,{offer_id:offer!.id},env.OFFER_TIMEOUT_SECONDS);
-  await recordEvent(c,o.id,'OFFER_CREATED');
+  await recordEvent(c,o.id,'OFFER_CREATED',{surge:!!candidates[0]?.surge});
   return;
  }
  const count=(job.payload.retry_count??0)+1;

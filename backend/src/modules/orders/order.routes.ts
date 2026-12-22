@@ -1,3 +1,4 @@
+import { rateLimit } from '../auth/rate-limit.js';
 import { pool } from '../../db/index.js';
 import type { OrderRow } from '../../types.js';
 import { Router } from 'express';
@@ -15,7 +16,7 @@ orderRoutes.get('/',async(req,res)=>{
   ORDER BY (status IN ('DELIVERED','CANCELLED')),created_at DESC,id LIMIT 51 OFFSET $2`,[id,offset]);
  res.json({orders:rows.slice(0,50).map(publicOrder),more:rows.length>50});
 });
-orderRoutes.post('/',allow('customer'),async(req,res)=>{
+orderRoutes.post('/',allow('customer'),rateLimit('orders',60,60,'actor'),async(req,res)=>{
  const key=req.get('Idempotency-Key');
  if(!key||key.length>128)fail(400,'IDEMPOTENCY_KEY_REQUIRED','Supply a valid Idempotency-Key header');
  const result=await createOrder(req.actor,key,req.body);

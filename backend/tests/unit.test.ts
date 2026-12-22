@@ -56,3 +56,19 @@ test('terminal tracking payload cannot leak position; every tracking payload omi
  }
  assert.ok(!('items' in trackingPayload(row('READY'),location)));
 });
+
+import {pressurePolicy} from '../src/modules/dispatch/dispatch.service.js';
+import {etaSeconds} from '../src/modules/tracking/payload.js';
+test('surge expands rider reach and detour budget',()=>{
+ const normal=pressurePolicy(false),surge=pressurePolicy(true);
+ const km=normal.radius*1.2;
+ assert.ok(km>normal.radius&&km<=surge.radius);
+ assert.equal(normal.detour,600);assert.equal(surge.detour,900);
+});
+test('ETA counts down before assignment and includes intermediate pickup',()=>{
+ const p={...row('PLACED'),assigned_rider_id:null};
+ assert.ok(etaSeconds(p,null)>etaSeconds({...p,created_at:new Date(Date.now()-60000)},null));
+ const a=row('READY'),b={...a,id:'other',drop_lat:26.201,drop_lng:78.181};
+ assert.ok(etaSeconds(a,null,[b])>etaSeconds(a,null));
+ assert.equal(etaSeconds(row('DELIVERED'),null),0);
+});

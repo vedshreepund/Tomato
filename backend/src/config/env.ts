@@ -3,7 +3,8 @@ const number=(fallback:number,min:number,max:number)=>z.coerce.number().int().mi
 const placeholder=(s:string)=>/replace|placeholder|changeme|your[_ -]|example|default|test.secret/i.test(s);
 const schema=z.object({
  NODE_ENV:z.enum(['development','test','evaluation','production']).default('development'),
- ROUTE_BATCHING:z.enum(['true','false']).default('false'),
+ ROUTE_BATCHING:z.enum(['true','false']).default('true'),
+ PREP_MINUTES:number(15,0,180),SURGE_MIN_WAITING:number(5,1,10000),SURGE_AGE_SECONDS:number(30,0,3600),
  DB_POOL_MAX:number(8,2,100),
  PORT:number(3000,1,65535),
  DATABASE_URL:z.string().min(1), REDIS_URL:z.string().min(1),

@@ -3,7 +3,7 @@ import { pool,redis,bounded } from '../../db/index.js';
 import { env } from '../../config/env.js';
 import { findOrder,checkAccess } from '../orders/order.service.js';
 import { getLocation } from '../riders/location.service.js';
-import { trackingPayload } from './payload.js';
+import { routePayload } from './payload.js';
 import { terminal,type OrderRow,type TrackingPayload } from '../../types.js';
 import { log,errorMessage } from '../../observability/log.js';
 import {fail} from '../../middleware/http.js';
@@ -83,7 +83,7 @@ function project(id:string){
 async function payloadFor(o:OrderRow){
  const location=!terminal(o.status)&&o.assigned_rider_id?await getLocation(o.assigned_rider_id).catch(()=>null):null;
  const current=location?await project(o.id):o;
- return trackingPayload(current,current.assigned_rider_id===o.assigned_rider_id?location:null);
+ return routePayload(current,current.assigned_rider_id===o.assigned_rider_id?location:null);
 }
 function finishGroup(g:Group){
  for(const client of [...g.clients]){client.res.end();client.cleanup();}

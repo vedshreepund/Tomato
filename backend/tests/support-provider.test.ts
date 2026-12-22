@@ -7,7 +7,7 @@ test('provider selects intent while the authorized tool supplies all order facts
  const fetchMock=t.mock.method(globalThis,'fetch',async(url:string,init?:RequestInit)=>{
   requests.push({url,init});
   return Response.json({choices:[{message:{content:'Delivered',tool_calls:[{
-   function:{name:'get_order_context',arguments:'{"intent":"delay"}'}
+   id:'call',type:'function',function:{name:'get_order_context',arguments:'{"intent":"delay"}'}
   }]}}]});
  });
  const input:Parameters<typeof answerSupport>[0]={
@@ -17,6 +17,9 @@ test('provider selects intent while the authorized tool supplies all order facts
  };
  const result=await answerSupport(input);
  assert.equal(result.intent,'delay');
+ assert.equal(result.source,'template');
+ assert.equal(requests.length,2);
+ assert.equal(JSON.parse(String(requests[1].init?.body)).messages.at(-1).role,'tool');
  assert.equal(result.status,'PLACED');
  assert.doesNotMatch(result.answer,/delivered/i);
  assert.equal(requests[0].url,'https://provider.invalid/v1/chat/completions');
@@ -28,4 +31,15 @@ test('provider selects intent while the authorized tool supplies all order facts
  assert.equal((await answerSupport(input)).intent,'tracking');
  fetchMock.mock.mockImplementation(async()=>{throw Error('offline')});
  assert.equal((await answerSupport(input)).status,'PLACED');
+ fetchMock.mock.mockImplementation(async(_url:string,init?:RequestInit)=>{
+  const messages=JSON.parse(String(init?.body)).messages;
+  const message=messages.length===2?{role:'assistant',tool_calls:[{id:'a',function:{name:'get_order_context',arguments:'{"intent":"payment"}'}}]}:
+   {content:JSON.parse(messages.at(-1).content).sentences.reverse().join(' ')};
+  return Response.json({choices:[{message}]});
+ });
+ assert.equal((await answerSupport(input)).source,'model');
+ fetchMock.mock.mockImplementation(async(_url:string,init?:RequestInit)=>{
+  await new Promise(resolve=>setTimeout(resolve,15));init?.signal?.throwIfAborted();return new Response();
+ });
+ assert.equal((await answerSupport({...input,config:{...input.config,timeoutMs:5}})).source,'template');
 });

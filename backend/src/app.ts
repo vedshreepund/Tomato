@@ -14,7 +14,8 @@ import { orderRoutes } from './modules/orders/order.routes.js';
 import { riderRoutes } from './modules/riders/rider.routes.js';
 import { authRoutes } from './modules/auth/auth.routes.js';
 import { evalRoutes } from './modules/eval/eval.routes.js';
-import { supportRoutes } from './modules/support/support.routes.js';
+import { supportRoutes,context } from './modules/support/support.routes.js';
+import { classifyDelay } from '../../ai/support.js';
 import { menuRoutes } from './modules/menu/menu.routes.js';
 import { rateLimit } from './modules/auth/rate-limit.js';
 import { prometheusMetrics,requestMetrics } from './observability/metrics.js';
@@ -41,6 +42,23 @@ app.use('/api/riders',riderRoutes);
 app.use('/api/restaurants',menuRoutes);
 app.use('/api/support',supportRoutes);
 if(env.ENABLE_EVAL==='true')app.use('/api/eval',evalRoutes);
+app.get('/api/ops/delays',auth,allow('admin'),async(req,res)=>{
+ const {rows}=await pool.query(`SELECT o.id FROM orders o
+  LEFT JOIN dispatch_alerts a ON a.order_id=o.id AND a.resolved_at IS NULL
+  WHERE status NOT IN ('DELIVERED','CANCELLED') AND
+   (a.order_id IS NOT NULL OR
+    (status IN ('PLACED','ACCEPTED') AND o.created_at<now()-$1::int*interval '1 minute') OR
+    (status='READY' AND coalesce(assigned_at,ready_at)<now()-interval '10 minutes') OR
+    (status='PICKED_UP' AND picked_up_at<now()-interval '30 minutes'))
+  ORDER BY o.created_at LIMIT 100`,[env.PREP_MINUTES]);
+ const delays=[];
+ for(const {id} of rows){
+  const {order,tracking}=await context(id,req.actor);
+  if(!['CANCELLED','DELIVERED'].includes(order.status))delays.push({order_id:id,status:order.status,
+   delay_reason:classifyDelay(order,tracking),eta_seconds:tracking.eta_seconds});
+ }
+ res.json({delays});
+});
 app.get('/api/ops/dispatch-alerts',auth,allow('admin'),async(_req,res)=>{
  const {rows}=await pool.query('SELECT * FROM dispatch_alerts WHERE resolved_at IS NULL ORDER BY first_seen_at LIMIT 100');
  res.json({alerts:rows});
@@ -49,7 +67,7 @@ app.get('/api/ops/refunds',auth,allow('admin'),async(_req,res)=>{
  const {rows}=await pool.query("SELECT * FROM refund_requests WHERE status='PENDING' ORDER BY created_at LIMIT 100");res.json({refunds:rows});
 });
 app.get('/api/ops/summary',auth,allow('admin'),async(_req,res)=>{
- const {rows}=await pool.query('SELECT * FROM zone_pressure ORDER BY oldest LIMIT 100');
+ const {rows}=await pool.query("SELECT x,y,waiting,oldest, waiting >= $1 AND oldest<=now()-$2::int*interval '1 second' AS surge FROM zone_pressure ORDER BY oldest LIMIT 100",[env.SURGE_MIN_WAITING,env.SURGE_AGE_SECONDS]);
  const {rows:[counts]}=await pool.query(`SELECT (SELECT count(*) FROM payment_review) reviews,(SELECT count(*) FROM refund_requests WHERE status='PENDING') refunds,(SELECT count(*) FROM dispatch_alerts WHERE resolved_at IS NULL) alerts`);
  res.json({...counts,zones:rows});
 });

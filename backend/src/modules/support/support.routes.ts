@@ -5,18 +5,18 @@ import { pool } from '../../db/index.js';
 import { env } from '../../config/env.js';
 import { findOrder,checkAccess,publicOrder } from '../orders/order.service.js';
 import { getLocation } from '../riders/location.service.js';
-import { trackingPayload } from '../tracking/payload.js';
+import { routePayload } from '../tracking/payload.js';
 import { answerSupport,classifyDelay } from '../../../../ai/support.js';
 import { rateLimit } from '../auth/rate-limit.js';
 import { terminal,type Actor } from '../../types.js';
 export const supportRoutes=Router();
 supportRoutes.use(auth,rateLimit('support',100,60,'actor'));
-async function context(id:string,actor:Actor){
+export async function context(id:string,actor:Actor){
  const o=await findOrder(id);checkAccess(o,actor);
  const l=!terminal(o.status)&&o.assigned_rider_id?await getLocation(o.assigned_rider_id).catch(()=>null):null;
  const alert=o.status==='READY'&&!o.assigned_rider_id&&!!(await pool.query('SELECT 1 FROM dispatch_alerts WHERE order_id=$1 AND resolved_at IS NULL',[id])).rowCount;
  const current=l||alert?await findOrder(id):o;checkAccess(current,actor);
- return {order:{...publicOrder(current),assigned_at:current.assigned_at,alert},tracking:trackingPayload(current,current.assigned_rider_id===o.assigned_rider_id?l:null)};
+ return {order:{...publicOrder(current),assigned_at:current.assigned_at,alert},tracking:await routePayload(current,current.assigned_rider_id===o.assigned_rider_id?l:null)};
 }
 supportRoutes.post('/ask',allow('customer','admin'),async(req,res)=>{
  const question=z.string().min(1).max(1000).parse(req.body?.question??req.body?.message);

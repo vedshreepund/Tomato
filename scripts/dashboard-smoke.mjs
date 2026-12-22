@@ -57,7 +57,7 @@ try{
  await customer.getByText('Ask order support').click();
  await customer.getByLabel('Tracking or delay question').fill('Why is it late?');
  await click(customer,'Ask');
- await customer.getByText(/Current status: PLACED/).waitFor();
+ await customer.getByText(/Your order has been placed/).waitFor();
  const {orders:[order]}=await ok('/api/orders',{token:restaurant.token});
  assert.deepEqual((await ok('/api/orders',{token:other.token})).orders,[]);
  await pay(order);
