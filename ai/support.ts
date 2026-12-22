@@ -1,23 +1,26 @@
 import type {OrderStatus,PublicOrder,TrackingPayload} from '../backend/src/types.js';
 type Intent='tracking'|'delay';
-export type DelayReason='ORDER_CANCELLED'|'DELIVERED'|'PAYMENT_PENDING'|'RESTAURANT_ACCEPTANCE_PENDING'|'FOOD_PREPARATION'|'RIDER_ASSIGNMENT_PENDING'|'RIDER_LOCATION_STALE'|'AWAITING_PICKUP'|'IN_TRANSIT'|'UNKNOWN';
-type OrderFacts=Pick<PublicOrder,'id'|'status'|'payment_status'|'rider_id'>;
+export type DelayReason='DISPATCH_RETRYING'|'PICKUP_OVERDUE'|'ORDER_CANCELLED'|'DELIVERED'|'PAYMENT_PENDING'|'RESTAURANT_ACCEPTANCE_PENDING'|'FOOD_PREPARATION'|'RIDER_ASSIGNMENT_PENDING'|'RIDER_LOCATION_STALE'|'AWAITING_PICKUP'|'IN_TRANSIT'|'UNKNOWN';
+type OrderFacts={ready_at?:Date|null;assigned_at?:Date|null;alert?:boolean}&Pick<PublicOrder,'id'|'status'|'payment_status'|'rider_id'>;
 type TrackingFacts=Pick<TrackingPayload,'eta_seconds'|'rider_online'>;
 export interface FactContext{order:OrderFacts;tracking:TrackingFacts}
 export interface AIConfig{apiKey?:string;baseUrl?:string;model?:string}
-export function classifyDelay(order:Pick<OrderFacts,'status'|'payment_status'|'rider_id'>,tracking:Pick<TrackingFacts,'rider_online'>):DelayReason{
+export function classifyDelay(order:Partial<OrderFacts>&Pick<OrderFacts,'status'|'payment_status'|'rider_id'>,tracking:Pick<TrackingFacts,'rider_online'>):DelayReason{
  if(order.status==='CANCELLED')return 'ORDER_CANCELLED';
  if(order.status==='DELIVERED')return 'DELIVERED';
  if(order.payment_status!=='PAID')return 'PAYMENT_PENDING';
  if(order.status==='PLACED')return 'RESTAURANT_ACCEPTANCE_PENDING';
  if(order.status==='ACCEPTED')return 'FOOD_PREPARATION';
+ if(order.status==='READY'&&!order.rider_id&&order.alert)return 'DISPATCH_RETRYING';
  if(order.status==='READY'&&!order.rider_id)return 'RIDER_ASSIGNMENT_PENDING';
  if(tracking.rider_online===false)return 'RIDER_LOCATION_STALE';
+ if(order.status==='READY'&&order.assigned_at&&Date.now()-order.assigned_at.getTime()>600000)return 'PICKUP_OVERDUE';
  if(order.status==='READY')return 'AWAITING_PICKUP';
  if(order.status==='PICKED_UP')return 'IN_TRANSIT';
  return 'UNKNOWN';
 }
 const reasons:Record<DelayReason,string>={
+ DISPATCH_RETRYING:'Repeated dispatch attempts have raised an active alert.',PICKUP_OVERDUE:'More than ten minutes have passed since assignment without recorded pickup.',
  ORDER_CANCELLED:'The order was cancelled.',DELIVERED:'The order has been delivered.',
  PAYMENT_PENDING:'Payment confirmation is pending.',RESTAURANT_ACCEPTANCE_PENDING:'The restaurant has not accepted the order yet.',
  FOOD_PREPARATION:'The restaurant is preparing the food.',RIDER_ASSIGNMENT_PENDING:'The food is ready, but a rider has not accepted an offer yet.',

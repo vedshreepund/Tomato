@@ -4,17 +4,17 @@ import { env } from '../config/env.js';
 import { log,errorMessage } from '../observability/log.js';
 import type {JobRow,Queue} from '../types.js';
 const channels:Record<Queue,string>={jobs:'tomato_dispatch_jobs',notification_jobs:'tomato_notification_jobs'};
-export async function claimJobs(queue:Queue,limit:number){
+export async function claimJobs(queue:Queue,limit:number,kind?:string){
  const {rows}=await pool.query<JobRow>(`WITH selected AS (
-  SELECT id FROM ${queue} WHERE completed_at IS NULL AND run_at<=clock_timestamp()
+  SELECT id FROM ${queue} WHERE completed_at IS NULL ${kind?"AND kind=$2":""} AND run_at<=clock_timestamp()
   AND (lease_until IS NULL OR lease_until<=clock_timestamp())
-  ORDER BY run_at,id LIMIT $1 FOR UPDATE SKIP LOCKED)
+  ORDER BY ${kind==='DISPATCH'?'(SELECT ready_at FROM orders WHERE orders.id=jobs.order_id),':''} run_at,id LIMIT $1 FOR UPDATE SKIP LOCKED)
   UPDATE ${queue} j SET lease_until=clock_timestamp()+interval '45 seconds',lease_token=gen_random_uuid(),attempts=attempts+1
-  FROM selected s WHERE j.id=s.id RETURNING j.*`,[limit]);
+  FROM selected s WHERE j.id=s.id RETURNING j.*`,kind?[limit,kind]:[limit]);
  return rows;
 }
-async function nextDelay(queue:Queue):Promise<number>{
- const {rows:[x]}=await pool.query<{due_ms:string|null}>(`SELECT EXTRACT(EPOCH FROM (MIN(GREATEST(run_at,COALESCE(lease_until,run_at)))-clock_timestamp()))*1000 AS due_ms FROM ${queue} WHERE completed_at IS NULL`);
+async function nextDelay(queue:Queue,kind?:string):Promise<number>{
+ const {rows:[x]}=await pool.query<{due_ms:string|null}>(`SELECT EXTRACT(EPOCH FROM (MIN(GREATEST(run_at,COALESCE(lease_until,run_at)))-clock_timestamp()))*1000 AS due_ms FROM ${queue} WHERE completed_at IS NULL ${kind?"AND kind=$1":""}`,kind?[kind]:[]);
  const due=x?.due_ms==null?env.JOB_FALLBACK_POLL_MS:Number(x.due_ms);
  return Math.max(250,Math.min(env.JOB_FALLBACK_POLL_MS,due));
 }
@@ -23,7 +23,7 @@ export async function completeJob(queue:Queue,job:JobRow){
 }
 async function retryJob(queue:Queue,job:JobRow,error:unknown){
  log('error','job_failed',{queue,job_id:job.id,attempts:job.attempts,message:errorMessage(error)});
- await pool.query(`UPDATE ${queue} SET lease_until=NULL,run_at=clock_timestamp()+($3::integer*interval '1 second'),last_error=$4 WHERE id=$1 AND lease_token=$2`,[job.id,job.lease_token,Math.min(60,2**Math.min(job.attempts,6)),errorMessage(error).slice(0,500)]).catch(()=>{});
+ await pool.query(`UPDATE ${queue} SET lease_until=NULL,run_at=clock_timestamp()+($3::integer*interval '1 second'),last_error=$4 WHERE id=$1 AND lease_token=$2`,[job.id,job.lease_token,Math.ceil((.5+Math.random()*.5)*Math.min(60,2**Math.min(job.attempts,6))),errorMessage(error).slice(0,500)]).catch(e=>log('error','job_retry_write_failed',{message:errorMessage(e)}));
 }
 class Wakeup{
  generation=0;
@@ -38,7 +38,7 @@ class Wakeup{
   });
  }
 }
-export async function runQueue(queue:Queue,concurrency:number,handler:(job:JobRow)=>Promise<unknown>){
+export async function runQueue(queue:Queue,concurrency:number,handler:(job:JobRow)=>Promise<unknown>,kind?:string){
  let running=true,listener:pg.Client|undefined,reconnectTimer:NodeJS.Timeout|undefined;
  const wakeup=new Wakeup();
  let connecting=false;
@@ -61,9 +61,14 @@ export async function runQueue(queue:Queue,concurrency:number,handler:(job:JobRo
   while(running){
    const version=wakeup.generation;
    try{
-    const jobs=await claimJobs(queue,concurrency);
-    if(jobs.length){await Promise.all(jobs.map(async j=>{try{await handler(j);}catch(e){await retryJob(queue,j,e);}}));continue;}
-    await wakeup.wait(version,await nextDelay(queue));
+    const jobs=await claimJobs(queue,concurrency,kind);
+    if(jobs.length){
+     await Promise.all(jobs.map(async j=>{
+      const renew=setInterval(()=>void pool.query(`UPDATE ${queue} SET lease_until=now()+interval '45 seconds' WHERE id=$1 AND lease_token=$2 AND completed_at IS NULL AND lease_until>now()`,[j.id,j.lease_token]).catch(e=>log('warn','lease_renew_failed',{message:errorMessage(e)})),15000);
+      try{await handler(j);}catch(e){await retryJob(queue,j,e);}finally{clearInterval(renew);}
+     }));continue;
+    }
+    await wakeup.wait(version,await nextDelay(queue,kind));
    }catch(e){log('error','queue_loop_failed',{queue,message:errorMessage(e)});await wakeup.wait(version,env.JOB_FALLBACK_POLL_MS);}
   }
  }finally{stop();if(listener)await listener.end().catch(()=>{});process.removeListener('SIGTERM',stop);process.removeListener('SIGINT',stop);}

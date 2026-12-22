@@ -9,7 +9,7 @@ let closing=false;
 async function shutdown(){
  if(closing)return;closing=true;
  const watchdog=setTimeout(()=>process.exit(1),10000);watchdog.unref();
- try{await stopTrackingGateway();await new Promise<void>((resolve,reject)=>server.close(e=>e?reject(e):resolve()));await bounded(redis.quit(),2000,'redis quit').catch(()=>redis.destroy());await pool.end();}
+ try{const closed=new Promise<void>((resolve,reject)=>server.close(e=>e?reject(e):resolve()));await stopTrackingGateway();await closed;await bounded(redis.quit(),2000,'redis quit').catch(()=>redis.destroy());await pool.end();}
  catch(e){log('error','shutdown_failed',{message:errorMessage(e)});process.exitCode=1;}
  finally{clearTimeout(watchdog);}
 }

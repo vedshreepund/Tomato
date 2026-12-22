@@ -18,17 +18,17 @@ services:
       migrate: {condition: service_completed_successfully}
   worker:
     <<: *runtime
-    command: npm run worker
+    command: node dist/backend/src/workers/dispatch.worker.js
     depends_on:
       migrate: {condition: service_completed_successfully}
   notifier:
     <<: *runtime
-    command: npm run worker:notify
+    command: node dist/backend/src/workers/notification.worker.js
     depends_on:
       migrate: {condition: service_completed_successfully}
   maintenance:
     <<: *runtime
-    command: npm run maintenance
+    command: node dist/scripts/maintenance.js --watch
     depends_on:
       migrate: {condition: service_completed_successfully}
   proxy:

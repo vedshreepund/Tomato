@@ -7,8 +7,8 @@ import { fail,uuid } from '../../middleware/http.js';
 import { sha } from '../orders/order.service.js';
 import type {OrderRow} from '../../types.js';
 export const paymentRoutes=Router();
-const eventSchema=z.object({id:z.string().min(1).max(200),type:z.literal('payment.succeeded'),data:z.object({order_id:uuid,amount:z.number().finite().positive()})});
-type PaymentRow={id:string;order_id:string;amount:string;disposition:string};
+const eventSchema=z.object({id:z.string().min(1).max(200),type:z.literal('payment.succeeded'),data:z.object({order_id:uuid,capture_id:z.string().min(1).max(200).optional(),amount:z.number().finite().positive()})});
+type PaymentRow={capture_id:string|null;id:string;order_id:string;amount:string;disposition:string};
 paymentRoutes.post('/webhook',raw({type:'application/json',limit:'128kb'}),async(req,res)=>{
  if(!Buffer.isBuffer(req.body))fail(400,'RAW_BODY_REQUIRED','Use application/json');
  const parts=Object.fromEntries((req.get('X-Signature')??'').split(',').map(v=>v.trim().split('=')));
@@ -23,14 +23,18 @@ paymentRoutes.post('/webhook',raw({type:'application/json',limit:'128kb'}),async
  const hash=sha(req.body);
  const result=await tx(async c=>{
   const {rows:[o]}=await c.query<OrderRow>('SELECT * FROM orders WHERE id=$1 FOR UPDATE',[e.data.order_id]);
-  if(!o)fail(404,'ORDER_NOT_FOUND','Order not found');
-  if(Math.abs(e.data.amount*100-Math.round(e.data.amount*100))>0.0001||Math.round(e.data.amount*100)!==Math.round(Number(o.total)*100))fail(409,'AMOUNT_MISMATCH','Payment amount differs from order total');
+  async function review(reason:string){
+   await c.query('INSERT INTO payment_review(event_id,order_id,amount,body_hash,reason) VALUES($1,$2,$3,$4,$5) ON CONFLICT DO NOTHING',[e.id,e.data.order_id,e.data.amount,hash,reason]);
+   return {reason};
+  }
+  if(!o)return review('ORDER_NOT_FOUND');
+  if(Math.abs(e.data.amount*100-Math.round(e.data.amount*100))>0.0001||Math.round(e.data.amount*100)!==Math.round(Number(o.total)*100))return review('AMOUNT_MISMATCH');
   const refund=o.status==='CANCELLED'||o.payment_status==='PAID';
   const disposition=refund?'REFUND_REQUIRED':'APPLIED';
-  const {rowCount}=await c.query('INSERT INTO payment_events(id,order_id,amount,body_hash,disposition) VALUES($1,$2,$3,$4,$5) ON CONFLICT(id) DO NOTHING',[e.id,o.id,e.data.amount,hash,disposition]);
+  const {rowCount}=await c.query('INSERT INTO payment_events(id,order_id,amount,body_hash,disposition,capture_id) VALUES($1,$2,$3,$4,$5,$6) ON CONFLICT DO NOTHING',[e.id,o.id,e.data.amount,hash,disposition,e.data.capture_id]);
   if(!rowCount){
-   const {rows:[prior]}=await c.query<PaymentRow>('SELECT id,order_id,amount,disposition FROM payment_events WHERE id=$1',[e.id]);
-   if(!prior||prior.order_id!==o.id||Math.round(Number(prior.amount)*100)!==Math.round(e.data.amount*100))fail(409,'PAYMENT_EVENT_CONFLICT','Event ID reused with different payment');
+   const {rows:[prior]}=await c.query<PaymentRow>('SELECT id,order_id,amount,disposition,capture_id FROM payment_events WHERE id=$1 OR capture_id=$2 ORDER BY (id=$1) DESC LIMIT 1',[e.id,e.data.capture_id]);
+   if(!prior||prior.capture_id!==(e.data.capture_id??null)||prior.order_id!==o.id||Math.round(Number(prior.amount)*100)!==Math.round(e.data.amount*100))fail(409,'PAYMENT_EVENT_CONFLICT','Event ID reused with different payment');
    return {received:true,duplicate:true,refund_required:prior.disposition==='REFUND_REQUIRED'};
   }
   await c.query("UPDATE orders SET payment_status='PAID',updated_at=clock_timestamp(),refund_status=CASE WHEN $2::boolean THEN 'REQUIRED' ELSE refund_status END WHERE id=$1",[o.id,refund]);
@@ -40,5 +44,6 @@ paymentRoutes.post('/webhook',raw({type:'application/json',limit:'128kb'}),async
   }else await recordEvent(c,o.id,'PAYMENT_SUCCEEDED');
   return {received:true,duplicate:false,refund_required:refund};
  });
+ if('reason' in result)fail(result.reason==='ORDER_NOT_FOUND'?404:409,result.reason,'Payment requires review');
  res.status(200).json(result);
 });

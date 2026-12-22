@@ -14,7 +14,9 @@ supportRoutes.use(auth,rateLimit('support',100,60,'actor'));
 async function context(id:string,actor:Actor){
  const o=await findOrder(id);checkAccess(o,actor);
  const l=!terminal(o.status)&&o.assigned_rider_id?await getLocation(o.assigned_rider_id).catch(()=>null):null;
- return {order:publicOrder(o),tracking:trackingPayload(o,l)};
+ const alert=o.status==='READY'&&!o.assigned_rider_id&&!!(await pool.query('SELECT 1 FROM dispatch_alerts WHERE order_id=$1 AND resolved_at IS NULL',[id])).rowCount;
+ const current=l||alert?await findOrder(id):o;checkAccess(current,actor);
+ return {order:{...publicOrder(current),assigned_at:current.assigned_at,alert},tracking:trackingPayload(current,current.assigned_rider_id===o.assigned_rider_id?l:null)};
 }
 supportRoutes.post('/ask',allow('customer','admin'),async(req,res)=>{
  const question=z.string().min(1).max(1000).parse(req.body?.question??req.body?.message);

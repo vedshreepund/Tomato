@@ -1,3 +1,4 @@
+import {distanceKm} from '../riders/route.algorithm.js';
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import type pg from 'pg';
@@ -58,13 +59,15 @@ export function priceItems(requested:ItemReference[],menu:MenuRow[]):{items:Orde
 export async function createOrder(actor:Actor,key:string,body:unknown){
  const {restaurantId,items,delivery,requestHash}=normalizeOrderInput(body);
  return tx(async c=>{
+  await c.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))',[actor.id+':'+key]);
   const existing=await c.query<OrderRow>('SELECT * FROM orders WHERE customer_id=$1 AND idempotency_key=$2',[actor.id,key]);
   if(existing.rows[0]){
    if(existing.rows[0].request_hash!==requestHash)fail(409,'IDEMPOTENCY_CONFLICT','Key reused with different request');
    return {order:publicOrder(existing.rows[0]),created:false};
   }
-  const {rows:[r]}=await c.query<{lat:number;lng:number}>('SELECT * FROM restaurants WHERE id=$1',[restaurantId]);
+  const {rows:[r]}=await c.query<{lat:number;lng:number;accepting_orders:boolean;delivery_radius_km:number|null}>('SELECT * FROM restaurants WHERE id=$1 FOR SHARE',[restaurantId]);
   if(!r)fail(404,'RESTAURANT_NOT_FOUND','Restaurant not found');
+  if(!r.accepting_orders||r.delivery_radius_km!==null&&distanceKm(r,delivery)>r.delivery_radius_km)fail(409,'UNSERVICEABLE','Restaurant closed or delivery outside radius');
   const refs=items.map(x=>x.ref);
   const {rows:menu}=await c.query<MenuRow>("SELECT * FROM menu_items WHERE restaurant_id=$1 AND active AND (id::text=ANY($2::text[]) OR lower(sku)=ANY($2::text[]) OR lower(name)=ANY($2::text[])) FOR SHARE",[restaurantId,refs]);
   const price=priceItems(items,menu);

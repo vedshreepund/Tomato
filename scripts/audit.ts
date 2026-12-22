@@ -13,6 +13,10 @@ try{
  (SELECT count(*)::int FROM orders WHERE status IN ('ACCEPTED','READY','PICKED_UP','DELIVERED') AND payment_status<>'PAID') AS unpaid_accepted_orders,
  (SELECT count(*)::int FROM payment_events p JOIN orders o ON o.id=p.order_id WHERE o.status='CANCELLED' AND NOT EXISTS(SELECT 1 FROM refund_requests r WHERE r.event_id=p.id)) AS missing_cancelled_payment_refunds,
  (SELECT count(*)::int FROM refund_requests r JOIN orders o ON o.id=r.order_id WHERE r.status='PENDING' AND o.refund_status<>'REQUIRED') AS refund_flag_mismatches,
+ (SELECT count(*)::int FROM payment_review) AS payments_for_review,
+ (SELECT count(*)::int FROM payment_events p WHERE disposition='REFUND_REQUIRED' AND NOT EXISTS(SELECT 1 FROM refund_requests r WHERE r.event_id=p.id)) AS missing_refunds,
+ (SELECT count(*)::int FROM refund_requests r WHERE status='REFUNDED' AND NOT EXISTS(SELECT 1 FROM refund_receipts p WHERE p.event_id=r.event_id)) AS missing_receipts,
+ (SELECT count(*)::int FROM orders WHERE status='READY' AND assigned_rider_id IS NULL AND NOT EXISTS(SELECT 1 FROM jobs WHERE order_id=orders.id AND completed_at IS NULL) AND NOT EXISTS(SELECT 1 FROM offers WHERE order_id=orders.id AND status='PENDING')) AS stranded_orders,
  (SELECT count(*)::int FROM orders) AS orders`);
  await c.query('COMMIT');
  console.log(JSON.stringify(invariants,null,2));

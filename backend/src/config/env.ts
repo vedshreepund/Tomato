@@ -3,6 +3,8 @@ const number=(fallback:number,min:number,max:number)=>z.coerce.number().int().mi
 const placeholder=(s:string)=>/replace|placeholder|changeme|your[_ -]|example|default|test.secret/i.test(s);
 const schema=z.object({
  NODE_ENV:z.enum(['development','test','evaluation','production']).default('development'),
+ ROUTE_BATCHING:z.enum(['true','false']).default('false'),
+ DB_POOL_MAX:number(8,2,100),
  PORT:number(3000,1,65535),
  DATABASE_URL:z.string().min(1), REDIS_URL:z.string().min(1),
  JWT_SECRET:z.string().min(32), PAYMENT_WEBHOOK_SECRET:z.string().min(16),

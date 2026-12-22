@@ -2,7 +2,7 @@
   "openapi": "3.0.3",
   "info": {
     "title": "Tomato Dispatch API",
-    "version": "2.0.0",
+    "version": "3.0.0",
     "description": "TypeScript hardened dispatch service; authoritative menu pricing, durable refunds, independent queues and SSE."
   },
   "servers": [
@@ -780,7 +780,8 @@
               }
             }
           }
-        }
+        },
+        "description": "Optional timestamp in Unix milliseconds. Stale or superseded samples return 409."
       }
     },
     "/api/riders/{id}/offers": {
@@ -1083,7 +1084,7 @@
             }
           }
         },
-        "description": "HMAC over exact raw body. Valid repeated event ID with same payment returns 200 without duplicate effect. Cancelled/extra captures are durably flagged for refund."
+        "description": "Optional data.capture_id deduplicates different events for the same capture."
       }
     },
     "/api/orders/{id}/track": {
@@ -1856,6 +1857,72 @@
           },
           "403": {
             "description": "Forbidden"
+          }
+        }
+      }
+    },
+    "/api/ops/summary": {
+      "get": {
+        "summary": "Admin zone pressure, review and refund counts",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "403": {
+            "description": "Admin required"
+          }
+        }
+      }
+    },
+    "/api/ops/refunds/{id}/confirm": {
+      "post": {
+        "summary": "Record an externally confirmed refund",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "403": {
+            "description": "Admin required"
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "reference"
+                ],
+                "properties": {
+                  "reference": {
+                    "type": "string",
+                    "maxLength": 180
+                  }
+                }
+              }
+            }
           }
         }
       }

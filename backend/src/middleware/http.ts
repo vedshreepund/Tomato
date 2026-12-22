@@ -18,7 +18,7 @@ export function auth(req:Request,_res:Response,next:NextFunction){
   if(!token)fail(401,'UNAUTHENTICATED','Bearer token required');
   const p=jwt.verify(token,env.JWT_SECRET,{algorithms:['HS256'],issuer:'tomato',audience:'tomato-api'});
   if(typeof p==='string')fail(401,'UNAUTHENTICATED','Invalid claims');
-  req.actor={id:uuid.parse(p.sub),role:z.enum(['customer','restaurant','rider','admin']).parse(p.role)};
+  req.actor={expires:(p.exp??0)*1000,id:uuid.parse(p.sub),role:z.enum(['customer','restaurant','rider','admin']).parse(p.role)};
   next();
  }catch(e){next(e instanceof ApiError?e:new ApiError(401,'UNAUTHENTICATED','Invalid or expired token'));}
 }

@@ -3,7 +3,8 @@ import { pool,bounded } from '../db/index.js';
 import { env } from '../config/env.js';
 import { log } from './log.js';
 import { trackingClientCount,trackingGroupCount,trackingChannelCount } from '../modules/tracking/tracking.service.js';
-const counters=new Map<string,{count:number;seconds:number}>();
+const bounds=[.005,.01,.025,.05,.1,.25,.5,1,2,5,10,Infinity];
+const counters=new Map<string,{count:number;seconds:number;buckets:number[]}>();
 const routePatterns:[RegExp,string][]=[
  [/^\/api\/orders$/,'orders'],[/^\/api\/orders\/[^/]+\/track$/,'track'],[/^\/api\/orders\/[^/]+\/status$/,'order_status'],[/^\/api\/orders\/[^/]+$/,'order'],
  [/^\/api\/riders\/[^/]+\/location$/,'rider_location'],[/^\/api\/riders\/[^/]+\/offers\/[^/]+\/accept$/,'offer_accept'],[/^\/api\/riders\/[^/]+\/offers$/,'offers'],
@@ -13,15 +14,15 @@ export function requestMetrics(req:Request,res:Response,next:NextFunction){
  const start=performance.now(),route=routePatterns.find(([pattern])=>pattern.test(req.path))?.[1]??'other';
  res.once('finish',()=>{
   const seconds=(performance.now()-start)/1000,key=`route="${route}",method="${req.method}",status="${res.statusCode}"`;
-  const old=counters.get(key)??{count:0,seconds:0};old.count++;old.seconds+=seconds;counters.set(key,old);
+  const old=counters.get(key)??{count:0,seconds:0,buckets:bounds.map(()=>0)};bounds.forEach((b,i)=>{if(seconds<=b)old.buckets[i]++;});old.count++;old.seconds+=seconds;counters.set(key,old);
   // Do not log auth tokens, headers, request bodies, or rider coordinates.
   if(route!=='health'&&route!=='ready')log('info','http_request',{request_id:req.requestId,method:req.method,route,status:res.statusCode,duration_ms:Math.round(seconds*1000)});
  });
  next();
 }
 export async function prometheusMetrics(){
- const lines=['# TYPE tomato_http_requests_total counter','# TYPE tomato_http_request_duration_seconds_sum counter'];
- for(const [labels,v] of counters){lines.push(`tomato_http_requests_total{${labels}} ${v.count}`,`tomato_http_request_duration_seconds_sum{${labels}} ${v.seconds}`);}
+ const lines=['# TYPE tomato_http_requests_total counter','# TYPE tomato_http_request_duration_seconds histogram'];
+ for(const [labels,v] of counters){bounds.forEach((b,i)=>lines.push(`tomato_http_request_duration_seconds_bucket{${labels},le="${b===Infinity?'+Inf':b}"} ${v.buckets[i]}`));lines.push(`tomato_http_request_duration_seconds_count{${labels}} ${v.count}`,`tomato_http_requests_total{${labels}} ${v.count}`,`tomato_http_request_duration_seconds_sum{${labels}} ${v.seconds}`);}
  lines.push('# TYPE tomato_sse_clients gauge','tomato_sse_clients '+trackingClientCount(),'tomato_sse_orders '+trackingGroupCount(),'tomato_redis_subscriptions '+trackingChannelCount());
  try{
   const {rows:[m]}=await bounded(pool.query<{dispatch_pending:string;notifications_pending:string;dispatch_due:string;dispatch_alerts:string;refund_pending:string;oldest_due_seconds:string}>(`SELECT

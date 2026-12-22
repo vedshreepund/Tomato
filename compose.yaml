@@ -52,16 +52,15 @@ services:
     image: tomato-dispatch:local
     env_file: .env
     environment: *service-env
-    command: npm run worker
+    command: node dist/backend/src/workers/dispatch.worker.js
     depends_on:
       migrate: {condition: service_completed_successfully}
-      redis: {condition: service_healthy}
     restart: unless-stopped
   notifier:
     image: tomato-dispatch:local
     env_file: .env
     environment: *service-env
-    command: npm run worker:notify
+    command: node dist/backend/src/workers/notification.worker.js
     depends_on:
       migrate: {condition: service_completed_successfully}
       redis: {condition: service_healthy}
@@ -70,10 +69,9 @@ services:
     image: tomato-dispatch:local
     env_file: .env
     environment: *service-env
-    command: npm run maintenance
+    command: node dist/scripts/maintenance.js --watch
     depends_on:
       migrate: {condition: service_completed_successfully}
-      redis: {condition: service_healthy}
     restart: unless-stopped
   proxy:
     image: nginx:1.28-alpine

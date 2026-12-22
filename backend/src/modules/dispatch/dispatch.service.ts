@@ -1,7 +1,8 @@
 import type pg from 'pg';
 import { pool,tx,enqueue,recordEvent } from '../../db/index.js';
 import { env } from '../../config/env.js';
-import { nearestOnline,isOnline,type Candidate } from '../riders/location.service.js';
+import {batchFits} from '../riders/route.algorithm.js';
+import { getLocation,nearestOnline,isOnline,type Candidate } from '../riders/location.service.js';
 import { fail } from '../../middleware/http.js';
 import { publicOrder } from '../orders/order.service.js';
 import { retryDelay } from './retry.js';
@@ -9,9 +10,20 @@ import { log } from '../../observability/log.js';
 import type { JobRow,OrderRow,RiderRow,OfferRow } from '../../types.js';
 export async function prepareCandidates(job:JobRow):Promise<Candidate[]>{
  if(job.kind!=='DISPATCH')return [];
- const {rows:[o]}=await pool.query<OrderRow>('SELECT pickup_lat,pickup_lng,status,assigned_rider_id FROM orders WHERE id=$1',[job.order_id]);
+ const {rows:[o]}=await pool.query<OrderRow>('SELECT id,drop_lat,drop_lng,pickup_lat,pickup_lng,status,assigned_rider_id FROM orders WHERE id=$1',[job.order_id]);
  if(!o||o.status!=='READY'||o.assigned_rider_id)return [];
- return nearestOnline(o.pickup_lat,o.pickup_lng,env.DISPATCH_RADIUS_KM,job.payload.search_limit??500);
+ const candidates=await nearestOnline(o.pickup_lat,o.pickup_lng,env.DISPATCH_RADIUS_KM,job.payload.search_limit??500);
+ if(env.ROUTE_BATCHING==='false'||!candidates.length)return candidates;
+ const active=await pool.query<OrderRow>(`SELECT id,status,assigned_rider_id,pickup_lat,pickup_lng,drop_lat,drop_lng FROM orders
+ WHERE assigned_rider_id=ANY($1::uuid[]) AND status IN ('READY','PICKED_UP')`,[candidates.map(c=>c.id)]);
+ const busy=new Map(active.rows.map(a=>[a.assigned_rider_id,a]));
+ const permitted=new Set<string>();
+ const shortlist=candidates.filter(c=>busy.has(c.id)).slice(0,16);
+ await Promise.all(shortlist.map(async c=>{
+  const origin=await getLocation(c.id);
+  if(origin&&batchFits(origin,busy.get(c.id)!,o))permitted.add(c.id);
+ }));
+ return candidates.filter(c=>!busy.has(c.id)||permitted.has(c.id)).map(c=>({...c,batchOrder:busy.get(c.id)?.id}));
 }
 async function dispatch(c:pg.PoolClient,o:OrderRow,candidates:Candidate[],job:JobRow){
  if(o.status!=='READY'||o.assigned_rider_id)return;
@@ -21,7 +33,10 @@ async function dispatch(c:pg.PoolClient,o:OrderRow,candidates:Candidate[],job:Jo
  const ids=candidates.map(x=>x.id).filter(id=>!skip.has(id));
  const {rows:[r]}=ids.length?await c.query<RiderRow>(`SELECT r.* FROM unnest($1::uuid[]) WITH ORDINALITY AS candidate(id,position)
   JOIN riders r ON r.id=candidate.id WHERE r.active_load+r.reserved_load<r.capacity
-  ORDER BY candidate.position LIMIT 1 FOR UPDATE OF r SKIP LOCKED`,[ids]):{rows:[]};
+  AND (NOT $2::boolean OR (r.reserved_load=0 AND ((r.active_load=0 AND ($3::uuid[])[candidate.position::int] IS NULL)
+  OR (r.active_load=1 AND EXISTS(SELECT 1 FROM orders existing WHERE existing.id=($3::uuid[])[candidate.position::int]
+  AND existing.assigned_rider_id=r.id AND existing.status IN ('READY','PICKED_UP'))))))
+  ORDER BY candidate.position LIMIT 1 FOR UPDATE OF r SKIP LOCKED`,[ids,env.ROUTE_BATCHING==='true',candidates.filter(x=>!skip.has(x.id)).map(x=>x.batchOrder??null)]):{rows:[]};
  if(r){
   await c.query('UPDATE riders SET reserved_load=reserved_load+1 WHERE id=$1',[r.id]);
   const {rows:[offer]}=await c.query<OfferRow>(`INSERT INTO offers(order_id,rider_id,expires_at)
@@ -32,8 +47,9 @@ async function dispatch(c:pg.PoolClient,o:OrderRow,candidates:Candidate[],job:Jo
  }
  const count=(job.payload.retry_count??0)+1;
  const reason=candidates.length?'NO_ELIGIBLE_CAPACITY':'NO_ONLINE_RIDERS';
- const delay=retryDelay(count);
- await enqueue(c,'DISPATCH',o.id,{retry_count:count,search_limit:Math.min(5000,(job.payload.search_limit??500)*2)},delay);
+ const delay=retryDelay(count)*(.6+.4*Math.random());
+ await c.query(`UPDATE jobs SET payload=$2,lease_until=NULL,lease_token=NULL,run_at=clock_timestamp()+$3::float8*interval '1 second' WHERE id=$1`,[job.id,{retry_count:count,search_limit:Math.min(5000,(job.payload.search_limit??500)*2)},delay]);
+
  if(count>=env.DISPATCH_ALERT_THRESHOLD){
   await c.query(`INSERT INTO dispatch_alerts(order_id,failure_count,reason) VALUES($1,$2,$3)
   ON CONFLICT(order_id) DO UPDATE SET failure_count=EXCLUDED.failure_count,reason=EXCLUDED.reason,last_seen_at=clock_timestamp(),resolved_at=NULL`,[o.id,count,reason]);
@@ -51,14 +67,14 @@ async function expire(c:pg.PoolClient,o:OrderRow,offerId:string){
 }
 export async function processDispatchJob(job:JobRow,candidates:Candidate[]){
  return tx(async c=>{
-  const {rows:[locked]}=await c.query<JobRow>('SELECT * FROM jobs WHERE id=$1 AND lease_token=$2 AND completed_at IS NULL FOR UPDATE',[job.id,job.lease_token]);
+  const {rows:[locked]}=await c.query<JobRow>('SELECT * FROM jobs WHERE id=$1 AND lease_token=$2 AND completed_at IS NULL AND lease_until>clock_timestamp() FOR UPDATE',[job.id,job.lease_token]);
   if(!locked)return false;
   const {rows:[o]}=await c.query<OrderRow>('SELECT * FROM orders WHERE id=$1 FOR UPDATE',[job.order_id]);
   if(o){
    if(job.kind==='DISPATCH')await dispatch(c,o,candidates,job);
    if(job.kind==='EXPIRE'&&job.payload.offer_id)await expire(c,o,job.payload.offer_id);
   }
-  await c.query('UPDATE jobs SET completed_at=clock_timestamp(),lease_until=NULL WHERE id=$1',[job.id]);
+  await c.query('UPDATE jobs SET completed_at=clock_timestamp(),lease_until=NULL WHERE id=$1 AND lease_token=$2',[job.id,job.lease_token]);
   return true;
  });
 }

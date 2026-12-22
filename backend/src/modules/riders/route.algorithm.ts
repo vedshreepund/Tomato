@@ -27,3 +27,19 @@ export function planStops(orders:RouteOrder[],origin:Point){
  search(origin,available,done,[],0);
  return {stops:best.stops,total_distance_km:Math.round(best.distance*1000)/1000,method:orders.length<=2?'optimal_straight_line':'greedy_straight_line'};
 }
+
+// Evaluate both customer paths. Each additional pickup consumes two minutes.
+export function batchFits(origin:Point,first:RouteOrder,second:RouteOrder,maxExtraSeconds=600){
+ const combined=planStops([first,second],origin);
+ function arrival(stops:typeof combined.stops,id:string){
+  let point=origin,seconds=0;
+  for(const stop of stops){
+   seconds+=distanceKm(point,stop)*1.25*3600/22;
+   if(stop.type==='PICKUP')seconds+=120;
+   else if(stop.order_id===id)return seconds;
+   point=stop;
+  }
+  return Infinity;
+ }
+ return [first,second].every(o=>arrival(combined.stops,o.id)<=arrival(planStops([o],origin).stops,o.id)+maxExtraSeconds);
+}

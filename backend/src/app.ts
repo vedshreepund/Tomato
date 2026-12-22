@@ -4,6 +4,9 @@ import helmet from 'helmet';
 import cors from 'cors';
 import { fileURLToPath } from 'node:url';
 import { env } from './config/env.js';
+import {tx,recordEvent} from "./db/index.js";
+import {uuid,fail} from "./middleware/http.js";
+import {z} from "zod";
 import { pool,redis,redisOp,bounded } from './db/index.js';
 import { requestId,errorHandler,ApiError,auth,allow } from './middleware/http.js';
 import { paymentRoutes } from './modules/payments/payment.routes.js';
@@ -44,6 +47,27 @@ app.get('/api/ops/dispatch-alerts',auth,allow('admin'),async(_req,res)=>{
 });
 app.get('/api/ops/refunds',auth,allow('admin'),async(_req,res)=>{
  const {rows}=await pool.query("SELECT * FROM refund_requests WHERE status='PENDING' ORDER BY created_at LIMIT 100");res.json({refunds:rows});
+});
+app.get('/api/ops/summary',auth,allow('admin'),async(_req,res)=>{
+ const {rows}=await pool.query('SELECT * FROM zone_pressure ORDER BY oldest LIMIT 100');
+ const {rows:[counts]}=await pool.query(`SELECT (SELECT count(*) FROM payment_review) reviews,(SELECT count(*) FROM refund_requests WHERE status='PENDING') refunds,(SELECT count(*) FROM dispatch_alerts WHERE resolved_at IS NULL) alerts`);
+ res.json({...counts,zones:rows});
+});
+app.post('/api/ops/refunds/:id/confirm',auth,allow('admin'),async(req,res)=>{
+ const id=uuid.parse(req.params.id),reference=z.string().trim().min(1).max(180).parse(req.body?.reference);
+ await tx(async c=>{
+  const {rows:[r]}=await c.query('SELECT r.order_id,r.event_id FROM refund_requests r JOIN orders o ON o.id=r.order_id WHERE r.id=$1 FOR UPDATE OF o',[id]);
+  if(!r)fail(404,'NOT_FOUND','Refund not found');
+  const inserted=await c.query('INSERT INTO refund_receipts(event_id,reference) VALUES($1,$2) ON CONFLICT DO NOTHING',[r.event_id,reference]);
+  if(!inserted.rowCount){
+   if(!(await c.query('SELECT 1 FROM refund_receipts WHERE event_id=$1 AND reference=$2',[r.event_id,reference])).rowCount)fail(409,'REFERENCE_CONFLICT','Refund reference conflict');
+   return;
+  }
+  await c.query("UPDATE refund_requests SET status='REFUNDED' WHERE id=$1",[id]);
+  await c.query("UPDATE orders SET refund_status='REFUNDED',updated_at=now() WHERE id=$1 AND NOT EXISTS(SELECT 1 FROM refund_requests WHERE order_id=$1 AND status='PENDING')",[r.order_id]);
+  await recordEvent(c,r.order_id,'REFUND_CONFIRMED',{refund_id:id,admin:req.actor.id});
+ });
+ res.json({id,status:'REFUNDED'});
 });
 const spec=JSON.parse(readFileSync(new URL('./openapi.json',import.meta.url),'utf8'));
 app.get('/openapi.json',(_req,res)=>{res.json(spec);});

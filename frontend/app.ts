@@ -37,10 +37,17 @@ run('deliver',()=>{if(!rider)throw new Error('Assign a rider first');return stat
 run('ping',async()=>{const a=requireActors();location={lat:location.lat+0.0002,lng:location.lng+0.0002};for(const r of a.riders)await api('/api/riders/'+r.id+'/location','POST',location,r.token);log('Location published');});
 run('track',async()=>{
  const {a,o}=requireOrder();stream?.abort();stream=new AbortController();
- const response=await fetch('/api/orders/'+o.id+'/track',{headers:{Authorization:'Bearer '+a.customers[0].token},signal:stream.signal});
+ const current=stream;
+ while(!current.signal.aborted&&order?.id===o.id&&!['DELIVERED','CANCELLED'].includes(order.status)){
+ try{
+ const response=await fetch('/api/orders/'+o.id+'/track',{headers:{Authorization:'Bearer '+a.customers[0].token},signal:current.signal});
+ if(response.status===401||response.status===403){log('Tracking authorization expired');return;}
  if(!response.ok||!response.body)throw new Error('Tracking failed');log('SSE connected');
  const reader=response.body.getReader(),decoder=new TextDecoder();let buffer='';
- try{while(true){const {value,done}=await reader.read();if(done)break;buffer+=decoder.decode(value,{stream:true});let i;while((i=buffer.indexOf('\n\n'))!==-1){const event=buffer.slice(0,i);buffer=buffer.slice(i+2);const data=event.split('\n').find(x=>x.startsWith('data: '));if(data&&event.includes('event: tracking\n'))display(JSON.parse(data.slice(6)) as TrackEvent);}}}
+ try{while(true){const {value,done}=await reader.read();if(done)break;buffer+=decoder.decode(value,{stream:true});let i;while((i=buffer.indexOf('\n\n'))!==-1){const event=buffer.slice(0,i);buffer=buffer.slice(i+2);const data=event.split('\n').find(x=>x.startsWith('data: '));if(!current.signal.aborted&&order?.id===o.id&&data&&event.includes('event: tracking\n'))display(JSON.parse(data.slice(6)) as TrackEvent);}}}
  catch(e){if(!(e instanceof Error)||e.name!=='AbortError')throw e;}
+ }catch{if(!current.signal.aborted)log('Tracking interrupted. Reconnecting…');}
+ await new Promise(resolve=>setTimeout(resolve,1500+Math.random()*1000));
+ }
 });
 run('ask',async()=>{const {a,o}=requireOrder();const data=await api<SupportResponse>('/api/support/ask','POST',{order_id:o.id,question:(el('question') as HTMLInputElement).value},a.customers[0].token);el('answer').textContent=data.answer;log(data.delay_reason);});
