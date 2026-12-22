@@ -150,3 +150,14 @@ test('address ownership, event privacy, rejection releases and requeues',{skip:!
  assert.ok((await ok<{events:{type:string}[]}>(events,{token:c.token})).events.some(x=>x.type==='OFFER_REJECTED'));
  await status(order,c,'CANCELLED');
 });
+
+test('evaluation payment is customer scoped and cannot double charge',{skip:!enabled},async()=>{
+ const {customers:[c,other],restaurants:[r]}=await seed(0,1,2);
+ const order=await place(c,r),path='/api/eval/orders/'+order.id+'/pay';
+ const payAs=(token:string)=>request(path,{method:'POST',token,body:{amount:0.01}});
+ assert.equal((await payAs(other.token)).status,403);
+ assert.equal((await payAs(r.token)).status,403);
+ assert.deepEqual((await Promise.all([payAs(c.token),payAs(c.token)])).map(r=>r.status).sort(),[200,409]);
+ const saved=await ok<ClientOrder>('/api/orders/'+order.id,{token:c.token});
+ assert.equal(saved.payment_status,'PAID');assert.equal(saved.refund_status,'NONE');
+});

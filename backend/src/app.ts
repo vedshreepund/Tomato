@@ -25,7 +25,8 @@ export const app=express();
 app.disable('x-powered-by');
 app.set('trust proxy',env.TRUST_PROXY_HOPS===0?false:env.TRUST_PROXY_HOPS);
 const origins=env.CORS_ORIGIN==='*'?'*':env.CORS_ORIGIN.split(',').map(x=>x.trim());
-app.use(requestId,requestMetrics,helmet(),cors({origin:origins}));
+app.use(requestId,requestMetrics,helmet({referrerPolicy:{policy:'strict-origin-when-cross-origin'},contentSecurityPolicy:{directives:{'img-src':["'self'",'data:','https://tile.openstreetmap.org']}}}),cors({origin:origins}));
+app.get('/api/config',(_req,res)=>res.json({evaluation:env.ENABLE_EVAL==='true'}));
 app.get('/health',(_req,res)=>{res.json({status:'ok'});});
 app.get('/ready',async(_req,res)=>{
  try{

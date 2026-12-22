@@ -20,9 +20,15 @@ paymentRoutes.post('/webhook',raw({type:'application/json',limit:'128kb'}),async
  if(!timingSafeEqual(expected,received))fail(401,'INVALID_SIGNATURE','Invalid payment signature');
  let parsed:unknown;try{parsed=JSON.parse(req.body.toString('utf8'));}catch{fail(400,'INVALID_JSON','Malformed webhook body');}
  const e=eventSchema.parse(parsed);
- const hash=sha(req.body);
+ res.status(200).json(await applyPayment(e,sha(req.body)));
+});
+export async function applyPayment(e:z.infer<typeof eventSchema>,hash:string,customer?:string){
  const result=await tx(async c=>{
   const {rows:[o]}=await c.query<OrderRow>('SELECT * FROM orders WHERE id=$1 FOR UPDATE',[e.data.order_id]);
+  if(customer){
+   if(!o||o.customer_id!==customer)fail(403,'FORBIDDEN','Order not available');
+   if(o.status==='CANCELLED'||o.payment_status!=='PENDING')fail(409,'NOT_PAYABLE','Order no longer payable');
+  }
   async function review(reason:string){
    await c.query('INSERT INTO payment_review(event_id,order_id,amount,body_hash,reason) VALUES($1,$2,$3,$4,$5) ON CONFLICT DO NOTHING',[e.id,e.data.order_id,e.data.amount,hash,reason]);
    return {reason};
@@ -45,5 +51,5 @@ paymentRoutes.post('/webhook',raw({type:'application/json',limit:'128kb'}),async
   return {received:true,duplicate:false,refund_required:refund};
  });
  if('reason' in result)fail(result.reason==='ORDER_NOT_FOUND'?404:409,result.reason,'Payment requires review');
- res.status(200).json(result);
-});
+ return result;
+}

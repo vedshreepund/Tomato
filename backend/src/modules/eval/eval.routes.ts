@@ -6,7 +6,15 @@ import { coords } from '../orders/order.service.js';
 import { writeLocation } from '../riders/location.service.js';
 import { seedMenu } from '../menu/menu.service.js';
 import type {Role} from '../../types.js';
+import {auth,allow,idParam} from '../../middleware/http.js';
+import {findOrder,checkAccess,sha} from '../orders/order.service.js';
+import {applyPayment} from '../payments/payment.routes.js';
 export const evalRoutes=Router();
+evalRoutes.post('/orders/:id/pay',auth,allow('customer'),async(req,res)=>{
+ const order=await findOrder(idParam(req));checkAccess(order,req.actor);
+ const event={id:'eval-'+order.id,type:'payment.succeeded' as const,data:{order_id:order.id,amount:Number(order.total)}};
+ res.json(await applyPayment(event,sha(JSON.stringify(event)),req.actor.id));
+});
 const spec=z.object({riders:z.number().int().min(0).max(500),restaurants:z.number().int().min(0).max(500),customers:z.number().int().min(0).max(500),near:coords,rider_capacity:z.number().int().min(1).max(20).default(2)});
 type SeedActor={id:string;token:string};
 evalRoutes.post('/actors',async(req,res)=>{

@@ -1,4 +1,4 @@
-﻿// Run after build with node --env-file=.env scripts/dashboard-smoke.mjs
+// Run after build with node --env-file=.env scripts/dashboard-smoke.mjs
 import {chromium} from 'playwright';
 import {spawn,execFileSync} from 'node:child_process';
 import pg from 'pg';
@@ -48,7 +48,10 @@ try{
  await signup.getByLabel('Password').fill(randomUUID());
  await click(customer,'Create account');
  await customer.locator('select').selectOption(restaurant.id);
- await customer.locator('.stat input').first().fill('1');
+ await customer.getByRole('button',{name:/^Add /}).first().click();
+ await customer.getByText('Choose a delivery pin').click();
+ await customer.locator('.leaflet-container').waitFor();
+ await click(customer,'Use map center');
  await customer.getByLabel('Latitude').fill(String(near.lat));
  await customer.getByLabel('Longitude').fill(String(near.lng));
  await click(customer,'Place order');
@@ -60,18 +63,19 @@ try{
  await customer.getByText(/Your order has been placed/).waitFor();
  const {orders:[order]}=await ok('/api/orders',{token:restaurant.token});
  assert.deepEqual((await ok('/api/orders',{token:other.token})).orders,[]);
- await pay(order);
+ await click(customer,'Pay now');
+ await customer.getByText('Test payment received.').waitFor();
  const kitchen=await open('restaurant',restaurant);
  await click(kitchen,'Accept');
  await click(kitchen,'Ready for pickup');
  const courier=await open('rider',rider);
  await courier.getByRole('button',{name:/Accept #/}).click();
  await click(courier,'Pick up');await click(courier,'Delivered');
- await courier.getByText(/#.* · delivered/).waitFor();
+ await click(courier,'Past');await courier.getByText(/#.* · delivered/).waitFor();
  const id=randomUUID();
  const admin=await open('admin',{id,token:signToken(id,'admin')});
  await admin.getByText(/payment reviews/).waitFor();
- await admin.getByText(/#.* · delivered/).waitFor();
+ await click(admin,'Past');await admin.getByText(/#.* · delivered/).waitFor();
  await kitchen.getByLabel('SKU').fill('special');
  await kitchen.getByLabel('Dish name').fill('Lunch special');
  await kitchen.getByLabel('Price').fill('12.50');
@@ -79,7 +83,7 @@ try{
  await kitchen.getByText(/Lunch special/).waitFor();
  await customer.reload();
  await customer.locator('select').selectOption(restaurant.id);
- await customer.getByLabel(/Lunch special/).fill('2');
+ await customer.getByLabel('Lunch special quantity').fill('2');
  await customer.getByLabel('Latitude').fill(String(near.lat));
  await customer.getByLabel('Longitude').fill(String(near.lng));
  await click(customer,'Place order');
@@ -89,7 +93,7 @@ try{
  await pay(second);
  customer.once('dialog',dialog=>dialog.accept());
  await click(customer,'Cancel');
- await customer.getByText(/Refund required/i).waitFor();
+ await click(customer,'Past');await customer.getByText(/Refund required/i).waitFor();
  await click(admin,'Refresh operations');
  await admin.getByLabel('Completed refund reference').fill(randomUUID());
  await click(admin,'Confirm refund');
@@ -108,7 +112,7 @@ try{
  await login.getByLabel('Email').fill('rider@example.com');
  await login.getByLabel('Password').fill(password);
  await click(customer,'Sign in');
- await customer.getByText('RIDER DASHBOARD',{exact:true}).waitFor();
+ await customer.getByText(/RIDER DASHBOARD/).waitFor();
  await customer.getByLabel('Latitude').fill(String(near.lat));
  await customer.getByLabel('Longitude').fill(String(near.lng));
  await click(customer,'Update location');
