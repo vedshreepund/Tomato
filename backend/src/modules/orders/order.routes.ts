@@ -1,3 +1,5 @@
+import { pool } from '../../db/index.js';
+import type { OrderRow } from '../../types.js';
 import { Router } from 'express';
 import { z } from 'zod';
 import { auth,allow,idParam,fail } from '../../middleware/http.js';
@@ -5,6 +7,14 @@ import { createOrder,changeStatus,findOrder,checkAccess,publicOrder } from './or
 import { openTracking } from '../tracking/tracking.service.js';
 export const orderRoutes=Router();
 orderRoutes.use(auth);
+orderRoutes.get('/',async(req,res)=>{
+ const {role,id}=req.actor;
+ const offset=z.coerce.number().int().min(0).default(0).parse(req.query.offset);
+ const scope={customer:'customer_id=$1',restaurant:'restaurant_id=$1',rider:'assigned_rider_id=$1',admin:'$1::uuid IS NOT NULL'}[role];
+ const {rows}=await pool.query<OrderRow>(`SELECT * FROM orders WHERE ${scope}
+  ORDER BY (status IN ('DELIVERED','CANCELLED')),created_at DESC,id LIMIT 51 OFFSET $2`,[id,offset]);
+ res.json({orders:rows.slice(0,50).map(publicOrder),more:rows.length>50});
+});
 orderRoutes.post('/',allow('customer'),async(req,res)=>{
  const key=req.get('Idempotency-Key');
  if(!key||key.length>128)fail(400,'IDEMPOTENCY_KEY_REQUIRED','Supply a valid Idempotency-Key header');
