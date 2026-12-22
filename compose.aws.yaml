@@ -1,0 +1,67 @@
+name: tomato-evaluation
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: tomato
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?required}
+      POSTGRES_DB: tomato
+    volumes: [dbdata:/var/lib/postgresql/data]
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD","pg_isready","-U","tomato"]
+      interval: 4s
+      timeout: 3s
+      retries: 30
+  cache:
+    image: redis:7-alpine
+    command: redis-server --appendonly yes --maxmemory 160mb --maxmemory-policy noeviction
+    volumes: [cachedata:/data]
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD","redis-cli","ping"]
+      interval: 4s
+      timeout: 3s
+      retries: 30
+  api:
+    build: .
+    command: ["node","dist/scripts/start-all"]
+    depends_on:
+      db: {condition: service_healthy}
+      cache: {condition: service_healthy}
+    environment:
+      NODE_ENV: evaluation
+      ENABLE_EVAL: "true"
+      PAYMENT_WEBHOOK_SECRET: whsec_aiopen_r2_test
+      JWT_SECRET: ${JWT_SECRET:?required}
+      DATABASE_URL: postgresql://tomato:${DB_PASSWORD}@db:5432/tomato
+      REDIS_URL: redis://cache:6379
+      DB_POOL_MAX: 6
+      TRUST_PROXY_HOPS: 1
+      ROUTE_BATCHING: "true"
+      CORS_ORIGIN: https://${PUBLIC_HOST:?required}
+      AI_MODEL: ${AI_MODEL}
+      AI_BASE_URL: ${AI_BASE_URL}
+      AI_API_KEY: ${AI_API_KEY}
+    restart: unless-stopped
+    stop_grace_period: 16s
+    healthcheck:
+      test: ["CMD","node","-e","fetch('http://localhost:3000/ready').then(r=>process.exit(r.ok?0:1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    logging:
+      options: {max-size: "10m", max-file: "3"}
+  edge:
+    image: caddy:2-alpine
+    environment:
+      PUBLIC_HOST: ${PUBLIC_HOST}
+    ports: ["80:80","443:443"]
+    volumes: ["./infra/Caddyfile:/etc/caddy/Caddyfile:ro","certs:/data"]
+    depends_on:
+      api: {condition: service_healthy}
+    restart: unless-stopped
+volumes:
+  dbdata:
+  cachedata:
+  certs:

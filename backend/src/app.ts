@@ -69,10 +69,10 @@ app.get('/api/ops/dispatch-alerts',auth,allow('admin'),async(_req,res)=>{
 app.get('/api/ops/refunds',auth,allow('admin'),async(_req,res)=>{
  const {rows}=await pool.query("SELECT * FROM refund_requests WHERE status='PENDING' ORDER BY created_at LIMIT 100");res.json({refunds:rows});
 });
-app.get('/api/ops/summary',auth,allow('admin'),async(_req,res)=>{
+app.get('/api/ops/summary',auth,allow('admin'),async(req,res)=>{
  const {rows}=await pool.query("SELECT x,y,waiting,oldest, waiting >= $1 AND oldest<=now()-$2::int*interval '1 second' AS surge FROM zone_pressure ORDER BY oldest LIMIT 100",[env.SURGE_MIN_WAITING,env.SURGE_AGE_SECONDS]);
  const {rows:[counts]}=await pool.query(`SELECT (SELECT count(*) FROM payment_review) reviews,(SELECT count(*) FROM refund_requests WHERE status='PENDING') refunds,(SELECT count(*) FROM dispatch_alerts WHERE resolved_at IS NULL) alerts`);
- res.json({...counts,zones:rows});
+ res.json({...counts,zones:rows,client_ip:req.ip});
 });
 app.post('/api/ops/refunds/:id/confirm',auth,allow('admin'),async(req,res)=>{
  const id=uuid.parse(req.params.id),reference=z.string().trim().min(1).max(180).parse(req.body?.reference);

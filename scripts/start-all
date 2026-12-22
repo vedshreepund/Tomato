@@ -1,0 +1,32 @@
+#!/usr/bin/env node
+import {spawn} from 'node:child_process';
+const children=new Set();
+let stopping=false;
+function stop(code){
+ if(stopping)return;
+ stopping=true;
+ process.exitCode=code;
+ for(const child of children)child.kill('SIGTERM');
+ setTimeout(()=>{for(const child of children)child.kill('SIGKILL')},12000).unref();
+}
+process.once('SIGTERM',()=>stop(0));
+process.once('SIGINT',()=>stop(0));
+function launch(file,...args){
+ const child=spawn(process.execPath,['dist/'+file+'.js',...args],{stdio:'inherit'});
+ children.add(child);
+ return new Promise(resolve=>{
+  child.on('error',()=>stop(1));
+  child.once('close',code=>{
+   children.delete(child);
+   if(!stopping&&(file!=='backend/src/db/migrate'||code!==0)){
+    console.error(file+' exited unexpectedly ('+code+')');stop(1);
+   }
+   resolve();
+  });
+ });
+}
+await launch('backend/src/db/migrate');
+if(!stopping){
+ await Promise.all([launch('backend/src/server'),launch('backend/src/workers/dispatch.worker'),
+  launch('backend/src/workers/notification.worker'),launch('scripts/maintenance','--watch')]);
+}

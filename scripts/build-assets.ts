@@ -8,3 +8,5 @@ for(const file of ['demo.html','ops.html','index.html','styles.css'])copyFileSyn
 mkdirSync('dist/frontend/leaflet',{recursive:true});
 for(const file of ['leaflet.js','leaflet.css','images'])cpSync('node_modules/leaflet/dist/'+file,'dist/frontend/leaflet/'+file,{recursive:true});
 copyFileSync('node_modules/leaflet/LICENSE','dist/frontend/leaflet/LICENSE');
+mkdirSync('dist/scripts',{recursive:true});
+copyFileSync('scripts/start-all','dist/scripts/start-all');

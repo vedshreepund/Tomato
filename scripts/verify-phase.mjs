@@ -1,4 +1,4 @@
-import {execFileSync,spawn} from 'node:child_process';
+﻿import {execFileSync,spawn} from 'node:child_process';
 import {randomBytes} from 'node:crypto';
 import {setTimeout as sleep} from 'node:timers/promises';
 import {parseEnv} from 'node:util';
@@ -18,26 +18,33 @@ async function verify(sim){
  try{
   const pg=service('db','postgres:16-alpine','-e','POSTGRES_PASSWORD=localtest');
   service('cache','redis:7-alpine');
-  const app=docker('run','--rm','-d','--network',network,...Object.entries(env).flatMap(([k,v])=>['-e',k+'='+v]),
-   process.env.VERIFY_IMAGE||'tomato-dispatch:local','sleep','infinity');
+  const capped=process.argv.includes('--free-test');
+  const image=process.env.VERIFY_IMAGE||'tomato-dispatch:local';
+  const app=docker('run','--rm','-d','--network',network,'--network-alias','api',...(capped?['--cpus','0.1','--memory','512m']:[]),...Object.entries(env).flatMap(([k,v])=>['-e',k+'='+v]),
+   image,'sleep','infinity');
   containers.push(app);
   docker('cp','dist/.',app+':/app/dist/');
   for(let i=0;i<60;i++){
    await sleep(500);
    try{docker('exec',pg,'pg_isready','-h','127.0.0.1','-U','postgres');break}catch{}
   }
+  let target=app;
   const run=(...args)=>new Promise((resolve,reject)=>{
-   spawn('docker',['exec',app,'node',...args],{stdio:'inherit'}).on('exit',code=>code===0?resolve():reject(Error(args.join(' ')+' exit '+code)));
+   spawn('docker',['exec',target,'node',...args],{stdio:'inherit'}).on('exit',code=>code===0?resolve():reject(Error(args.join(' ')+' exit '+code)));
   });
-  await run('dist/backend/src/db/migrate.js');
-  for(const file of ['server','workers/dispatch.worker','workers/notification.worker'])docker('exec','-d',app,'node','dist/backend/src/'+file+'.js');
-  docker('exec','-d',app,'node','dist/scripts/maintenance.js','--watch');
-  await run('--input-type=module','-e',`for(let i=0;i<60;i++){
+  spawn('docker',['exec',app,'node','dist/scripts/start-all'],{stdio:['ignore','ignore','inherit']});
+  await run('--input-type=module','-e',`for(let i=0;i<240;i++){
    await new Promise(r=>setTimeout(r,500));
    if((await fetch(process.env.API_BASE+'/ready').catch(()=>null))?.ok)process.exit(0);
   }process.exit(1)`);
   try{
-   if(sim)await run('dist/scripts/simulator.js');
+   if(sim){
+    if(capped){
+     target=docker('run','--rm','-d','--network',network,...Object.entries({...env,API_BASE:'http://api:3000'}).flatMap(([k,v])=>['-e',k+'='+v]),image,'sleep','infinity');
+     containers.push(target);docker('cp','dist/.',target+':/app/dist/');
+    }
+    await run('dist/scripts/simulator.js');
+   }
    else await run('--test','dist/backend/tests/*.test.js');
   }finally{
    await run('dist/scripts/audit.js');
@@ -49,6 +56,6 @@ async function verify(sim){
   docker('network','rm',network);
  }
 }
-for(const result of await Promise.allSettled(process.argv.includes('--integration')?[verify(false)]:[verify(false),verify(true)])){
+for(const result of await Promise.allSettled(process.argv.includes('--free-test')?[verify(true)]:process.argv.includes('--integration')?[verify(false)]:[verify(false),verify(true)])){
  if(result.status==='rejected'){console.error(result.reason);process.exitCode=1}
 }
