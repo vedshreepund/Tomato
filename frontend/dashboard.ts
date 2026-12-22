@@ -71,6 +71,8 @@ const short=(id:string)=>'#'+id.slice(0,8);
 let stream:AbortController|undefined;
 async function track(id:string,out:HTMLElement){
  stream?.abort();const controller=stream=new AbortController();
+ let delay=1000;
+ while(!controller.signal.aborted){
  try{
   out.textContent='Connecting…';
   const response=await request('/api/orders/'+id+'/track',undefined,undefined,controller.signal);
@@ -81,11 +83,19 @@ async function track(id:string,out:HTMLElement){
    const lines=(buffer+value).split('\n');buffer=lines.pop()!;
    for(const line of lines)if(line.startsWith('data:')){
     const t:TrackingPayload=JSON.parse(line.slice(5));
+    delay=1000;
     out.textContent=[label(t.status),label(t.payment_status),t.eta_seconds==null?'ETA unavailable':Math.ceil(t.eta_seconds/60)+' min',
      t.rider_location?(t.rider_online?'Rider at ':'Last seen at ')+point(t.rider_location):''].filter(Boolean).join(' · ');
+    if(['CANCELLED','DELIVERED'].includes(t.status))return;
    }
   }
- }finally{out.append(' · Tracking ended')}
+ }catch(e){
+  if(controller.signal.aborted||e instanceof DOMException&&e.name==='AbortError')return;
+ }
+ if(controller.signal.aborted)return;
+ out.textContent='Tracking interrupted. Reconnecting…';
+ await new Promise(resolve=>setTimeout(resolve,delay));delay=Math.min(30000,delay*2);
+ }
 }
 function orders({role}:Session){
  const p=panel(role==='rider'?'My deliveries':role==='restaurant'?'Kitchen queue':'Orders');
@@ -95,10 +105,16 @@ function orders({role}:Session){
   const current=++version;
   const data=await api<{orders:PublicOrder[],more:boolean}>('orders?offset='+offset);
   if(current!==version)return;
-  stream?.abort();list.replaceChildren();pager.replaceChildren();
+  const old=new Map(Array.from(list.querySelectorAll('article'),node=>[node.dataset.id,node]));
+  list.querySelector(':scope > p')?.remove();pager.replaceChildren();
   if(!data.orders.length)add(list,'p','No orders here yet.');
   for(const o of data.orders){
+   const previous=old.get(o.id);old.delete(o.id);
+   const state=JSON.stringify(o);
+   if(previous?.dataset.state===state)continue;
    const card=add(list,'article'),path='orders/'+o.id;
+   card.dataset.id=o.id;card.dataset.state=state;
+   if(previous)previous.replaceWith(card);
    add(card,'strong',short(o.id)+' · '+label(o.status));
    add(card,'p',o.items.map(i=>i.quantity+' × '+i.name).join(', '));
    add(card,'p',money(o.total)+' · Payment '+label(o.payment_status)+(o.refund_status==='NONE'?'':' · Refund '+label(o.refund_status)));
@@ -107,7 +123,7 @@ function orders({role}:Session){
     details.textContent=[d.id,new Date(d.created_at).toLocaleString(),'Restaurant '+d.restaurant_id,'Pickup '+point(d.pickup),'Delivery '+point(d.delivery),'Rider '+(d.rider_id||'unassigned')].join(' · ');
    }).catch(handle)};
    const details=add(info,'p');
-   const actions=add(card,'div','','actions'),output=add(card,'div');
+   const actions=add(card,'div','','actions'),output=previous?.querySelector<HTMLElement>(':scope > div:not(.actions)')??add(card,'div');card.append(output);
    const change=(title:string,status:string)=>button(actions,title,async()=>{
     if(status==='CANCELLED'&&!confirm('Cancel '+short(o.id)+'?'))return;
     await api(path+'/status',{status});await refresh();
@@ -124,7 +140,7 @@ function orders({role}:Session){
     if(o.status==='PICKED_UP')change('Delivered','DELIVERED');
    }
    if(role!=='rider'&&['PLACED','ACCEPTED','READY'].includes(o.status))change('Cancel','CANCELLED');
-   const live=add(output,'p'),answer=add(output,'p');
+   const live=output.children[0] as HTMLElement||add(output,'p'),answer=output.children[1] as HTMLElement||add(output,'p');
    if(!['DELIVERED','CANCELLED'].includes(o.status)){
     button(actions,'Track live',()=>track(o.id,live),'secondary');
    }
@@ -136,10 +152,22 @@ function orders({role}:Session){
      answer.textContent=result.answer;
     });
    }
+   if(previous){
+    const prior=previous.querySelectorAll('details');
+    info.open=prior[0].open;
+    if(prior[1])card.querySelectorAll('details')[1].replaceWith(prior[1]);
+
+   }
   }
+   for(const node of old.values())node.remove();
+   data.orders.forEach((order,i)=>{
+    const row=list.querySelector('article[data-id="'+order.id+'"]')!;
+    if(list.children[i]!==row)list.insertBefore(row,list.children[i]??null);
+   });
   if(offset)button(pager,'Previous',()=>{offset-=50;return refresh()});
   if(data.more)button(pager,'Next',()=>{offset+=50;return refresh()});
  }
+ setInterval(()=>{if(!document.hidden)refresh().catch(handle)},5000);
  button(nav,'Refresh orders',refresh,'secondary');refresh().catch(handle);
  return ()=>{offset=0;return refresh()};
 }
@@ -204,20 +232,47 @@ function rider(user:Session,refresh:()=>Promise<void>){
  const p=panel('Delivery offers'),path='riders/'+user.id;
  const f=add(p,'form'),coords=coordinates(f);
  add(f,'p','Update your position regularly to stay available for dispatch.');
+ const online=add(add(p,'label','Online'),'input');online.type='checkbox';
+ const stamp=add(p,'p','No position sent yet.');
+ let watch:number|undefined,timer:number|undefined,position:GeolocationPosition|undefined,busy=false;
+ async function send(point:Point){
+  if(busy)return;
+  busy=true;
+  try{await api(path+'/location',point);stamp.textContent='Last sent '+new Date().toLocaleTimeString()}
+  finally{busy=false}
+ }
+ function stop(){
+  if(watch!==undefined)navigator.geolocation.clearWatch(watch);
+  clearInterval(timer);position=undefined;online.checked=false;
+ }
+ online.onchange=()=>{
+  if(!online.checked)return stop();
+  if(!navigator.geolocation){stop();notice('Location unavailable');return}
+  watch=navigator.geolocation.watchPosition(pos=>{
+   if(!online.checked)return;
+   const first=!position;position=pos;if(first)ping();
+  },e=>{stop();notice(e.message)},{enableHighAccuracy:true});
+  function ping(){if(position)send({lat:position.coords.latitude,lng:position.coords.longitude}).catch(handle)}
+  timer=window.setInterval(ping,5000);
+ };
+ window.addEventListener('pagehide',stop);
+ let lastOffers='';
  const offers=add(p,'div'),route=add(p,'div');
  async function update(){
   const data=await api<{offers:{offer_id:string;order_id:string}[]}>(path+'/offers');
-  offers.replaceChildren();
+  if(lastOffers!==JSON.stringify(data.offers)){
+  lastOffers=JSON.stringify(data.offers);offers.replaceChildren();
   if(!data.offers.length)add(offers,'p','No pending offers.');
   for(const o of data.offers)button(offers,'Accept '+short(o.order_id),async()=>{
    await api(path+'/offers/'+o.offer_id+'/accept',{});await Promise.all([refresh(),update()]);
   });
+  }
   const plan=await api<{stops:(Point&{order_id:string;type:string})[];total_distance_km:number|null}>(path+'/route');
   route.replaceChildren();add(route,'h3','Route');
   add(route,'p',plan.total_distance_km===null?'Update location to plan your route.':plan.total_distance_km+' km');
   for(const s of plan.stops)add(route,'p',s.type+' '+short(s.order_id)+' · '+point(s));
  }
- submit(f,'Update location',async()=>{await api(path+'/location',coords());notice('Location updated.');await update()});
+ submit(f,'Update location',async()=>{await send(coords());notice('Location updated.');await update()});
  button(f,'Refresh offers and route',update,'secondary');
  update().catch(handle);setInterval(()=>{if(!document.hidden)update().catch(handle)},5000);
 }

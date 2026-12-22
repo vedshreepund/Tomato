@@ -69,7 +69,7 @@ async function flush(){
  try{while(pending.length){
   const batch=pending.splice(0,256);
   try{
-   const {rows}=await pool.query<OrderRow>(`SELECT id,version,customer_id,restaurant_id,status,total,payment_status,refund_status,assigned_rider_id,pickup_lat,pickup_lng,drop_lat,drop_lng,created_at,updated_at,ready_at,picked_up_at,delivered_at FROM orders WHERE id=ANY($1::uuid[])`,[batch.map(x=>x.id)]);
+   const {rows}=await pool.query<OrderRow>(`SELECT id,version,customer_id,restaurant_id,status,total,payment_status,refund_status,assigned_at,assigned_rider_id,pickup_lat,pickup_lng,drop_lat,drop_lng,created_at,updated_at,ready_at,picked_up_at,delivered_at FROM orders WHERE id=ANY($1::uuid[])`,[batch.map(x=>x.id)]);
    const map=new Map(rows.map(o=>[o.id,o]));
    for(const p of batch){const o=map.get(p.id);if(o)p.resolve(o);else p.reject(Error('Order missing'));}
   }catch(e){for(const p of batch)p.reject(e);}

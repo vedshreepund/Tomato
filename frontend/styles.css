@@ -14,3 +14,4 @@ header{gap:14px;flex-wrap:wrap}
 .grid{grid-template-columns:repeat(2,minmax(0,1fr))}
 @media(max-width:720px){.grid{grid-template-columns:minmax(0,1fr)}}
 #board pre{overflow:auto;max-height:280px}#board summary{cursor:pointer;color:#a42f25;margin:10px 0}#board input[type=checkbox]{width:auto;margin-left:10px}
+[hidden]{display:none!important}
