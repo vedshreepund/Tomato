@@ -4,6 +4,7 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "test:dashboard": "npm run build && node --env-file=.env scripts/dashboard-smoke.mjs",
     "build": "tsc && node dist/scripts/build-assets.js",
     "typecheck": "tsc --noEmit",
     "check": "npm run typecheck",
@@ -36,6 +37,7 @@
     "@types/jsonwebtoken": "^9.0.10",
     "@types/node": "^26.6.12",
     "@types/pg": "^8.23.1",
+    "playwright": "^1.66.1",
     "typescript": "^7.1.2"
   }
 }

@@ -1,0 +1,127 @@
+﻿// Run after build with node --env-file=.env scripts/dashboard-smoke.mjs
+import {chromium} from 'playwright';
+import {spawn,execFileSync} from 'node:child_process';
+import pg from 'pg';
+import {randomUUID} from 'node:crypto';
+import assert from 'node:assert/strict';
+import {setTimeout as sleep} from 'node:timers/promises';
+const env=process.env;
+for(const url of [env.DATABASE_URL,env.REDIS_URL])assert.ok(['localhost','127.0.0.1'].includes(new URL(url).hostname));
+assert.notEqual(env.NODE_ENV,'production');
+const schema='dashboard_'+randomUUID().replaceAll('-','');
+const db=new pg.Client({connectionString:env.DATABASE_URL});
+await db.connect();
+const url=new URL(env.DATABASE_URL);
+url.searchParams.set('options','-c search_path='+schema);
+const origin='http://127.0.0.1:31842';
+Object.assign(env,{DATABASE_URL:url.href,PORT:'31842',API_BASE:origin,ENABLE_EVAL:'true',AI_API_KEY:'',AI_MODEL:''});
+const children=[],pages=[];
+let browser;
+try{
+ await db.query('CREATE SCHEMA '+schema);
+ execFileSync(process.execPath,['dist/backend/src/db/migrate.js']);
+ for(const entry of ['server','workers/dispatch.worker']){
+  children.push(spawn(process.execPath,['dist/backend/src/'+entry+'.js'],{stdio:'inherit'}));
+ }
+ for(let i=0;i<40;i++){
+  await sleep(250);
+  if(children.some(c=>c.exitCode!==null))throw Error('Service failed');
+  if((await fetch(origin+'/ready').catch(()=>null))?.ok)break;
+ }
+ const {seed,pay,near,ok}=await import('../dist/scripts/client.js');
+ const {signToken}=await import('../dist/backend/src/middleware/http.js');
+ const {restaurants:[restaurant],riders:[rider],customers:[other]}=await seed(1);
+ browser=await chromium.launch({channel:'chrome'});
+ const errors=[];
+ async function open(role,actor){
+  const page=await browser.newPage({viewport:{width:390,height:844}});
+  pages.push(page);page.setDefaultTimeout(15000);
+  page.on('pageerror',e=>errors.push(e.message));
+  if(actor)await page.addInitScript(data=>sessionStorage.setItem('tomato',JSON.stringify(data)),{role,...actor});
+  await page.goto(origin);
+  return page;
+ }
+ const click=(page,name)=>page.getByRole('button',{name,exact:true}).click();
+ const customer=await open('customer');
+ const signup=customer.locator('form').last();
+ await signup.getByLabel('Email').fill('test@example.com');
+ await signup.getByLabel('Password').fill(randomUUID());
+ await click(customer,'Create account');
+ await customer.locator('select').selectOption(restaurant.id);
+ await customer.locator('.stat input').first().fill('1');
+ await customer.getByLabel('Latitude').fill(String(near.lat));
+ await customer.getByLabel('Longitude').fill(String(near.lng));
+ await click(customer,'Place order');
+ await click(customer,'Track live');
+ await customer.getByText(/Payment pending · ETA/i).or(customer.getByText(/placed · pending/i)).first().waitFor();
+ await customer.getByText('Ask order support').click();
+ await customer.getByLabel('Tracking or delay question').fill('Why is it late?');
+ await click(customer,'Ask');
+ await customer.getByText(/Current status: PLACED/).waitFor();
+ const {orders:[order]}=await ok('/api/orders',{token:restaurant.token});
+ assert.deepEqual((await ok('/api/orders',{token:other.token})).orders,[]);
+ await pay(order);
+ const kitchen=await open('restaurant',restaurant);
+ await click(kitchen,'Accept');
+ await click(kitchen,'Ready for pickup');
+ const courier=await open('rider',rider);
+ await courier.getByRole('button',{name:/Accept #/}).click();
+ await click(courier,'Pick up');await click(courier,'Delivered');
+ await courier.getByText(/#.* · delivered/).waitFor();
+ const id=randomUUID();
+ const admin=await open('admin',{id,token:signToken(id,'admin')});
+ await admin.getByText(/payment reviews/).waitFor();
+ await admin.getByText(/#.* · delivered/).waitFor();
+ await kitchen.getByLabel('SKU').fill('special');
+ await kitchen.getByLabel('Dish name').fill('Lunch special');
+ await kitchen.getByLabel('Price').fill('12.50');
+ await click(kitchen,'Save dish');
+ await kitchen.getByText(/Lunch special/).waitFor();
+ await customer.reload();
+ await customer.locator('select').selectOption(restaurant.id);
+ await customer.getByLabel(/Lunch special/).fill('2');
+ await customer.getByLabel('Latitude').fill(String(near.lat));
+ await customer.getByLabel('Longitude').fill(String(near.lng));
+ await click(customer,'Place order');
+ await customer.getByRole('button',{name:'Cancel',exact:true}).waitFor();
+ const {orders:[second]}=await ok('/api/orders',{token:restaurant.token});
+ assert.equal(second.total,25);
+ await pay(second);
+ customer.once('dialog',dialog=>dialog.accept());
+ await click(customer,'Cancel');
+ await customer.getByText(/Refund required/i).waitFor();
+ await click(admin,'Refresh operations');
+ await admin.getByLabel('Completed refund reference').fill(randomUUID());
+ await click(admin,'Confirm refund');
+ await admin.getByText('Refund confirmed.').waitFor();
+ await click(customer,'Refresh orders');
+ await customer.getByText(/Refund refunded/i).waitFor();
+ const account=admin.locator('section.panel').filter({hasText:'Create account'});
+ const password=randomUUID();
+ await account.getByLabel('Role').selectOption('rider');
+ await account.getByLabel('Email').fill('rider@example.com');
+ await account.getByLabel('Password').fill(password);
+ await click(admin,'Create account');
+ await admin.getByText(/Created rider/).waitFor();
+ await click(customer,'Sign out');
+ const login=customer.locator('form').first();
+ await login.getByLabel('Email').fill('rider@example.com');
+ await login.getByLabel('Password').fill(password);
+ await click(customer,'Sign in');
+ await customer.getByText('RIDER DASHBOARD',{exact:true}).waitFor();
+ await customer.getByLabel('Latitude').fill(String(near.lat));
+ await customer.getByLabel('Longitude').fill(String(near.lng));
+ await click(customer,'Update location');
+ await customer.getByText('Location updated.').waitFor();
+ for(const page of pages)assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+ assert.deepEqual(errors,[]);
+ console.log('Dashboard lifecycle passed');
+} catch(e){
+ for(const page of pages)console.log((await page.locator('body').innerText().catch(()=>'' )).slice(0,500));
+ throw e;
+}finally{
+ await browser?.close();
+ for(const child of children)child.kill();
+ await db.query('DROP SCHEMA IF EXISTS '+schema+' CASCADE');
+ await db.end();
+}

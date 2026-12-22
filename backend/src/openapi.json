@@ -369,6 +369,12 @@
       }
     },
     "/api/orders": {
+      "get": {
+        "summary": "List up to 50 authorized orders, active first",
+        "security": [{"bearerAuth": []}],
+        "parameters": [{"name":"offset","in":"query","schema":{"type":"integer","minimum":0}}],
+        "responses": {"200":{"description":"Orders and a more flag"}}
+      },
       "post": {
         "summary": "Create an idempotent order",
         "security": [
@@ -1706,9 +1712,16 @@
         }
       }
     },
+    "/api/restaurants": {
+      "get": {
+        "summary":"List restaurant IDs, coordinates and availability",
+        "security":[{"bearerAuth":[]}],
+        "responses":{"200":{"description":"Restaurant directory"}}
+      }
+    },
     "/api/restaurants/{id}/menu": {
       "get": {
-        "summary": "Read active restaurant menu",
+        "summary": "Read active menu or include hidden items with manage=1 as owner or admin",
         "security": [
           {
             "bearerAuth": []
@@ -1726,6 +1739,7 @@
           }
         },
         "parameters": [
+          {"name":"manage","in":"query","schema":{"type":"integer","enum":[1]}},
           {
             "name": "id",
             "in": "path",

@@ -1,5 +1,15 @@
 # Tomato Dispatch v3
 
+## Role dashboards
+
+Open the site root and sign in. The account role selects the dashboard. Customers can register directly. To bootstrap an administrator, set ADMIN_EMAIL and ADMIN_PASSWORD (12–72 characters) in the shell and run `node --env-file=.env dist/scripts/admin.js` after building and migrating. Use the admin dashboard to create restaurant and rider accounts.
+
+Restaurants enter dishes by SKU and price, then accept paid orders and mark them ready. Riders update their coordinates regularly to receive offers. Keep the dispatch worker running. Customers can track orders and ask about delays. Use **Refresh orders** for new orders and status actions. The signed payment webhook requires an external sender. Only confirm refunds after settlement.
+
+Support uses live order facts. Setting AI_API_KEY and AI_MODEL enables model-based intent classification through AI_BASE_URL. Without those settings or if the provider fails, local intent matching handles questions.
+
+Run `npm run test:dashboard` with local PostgreSQL, Redis, Chrome and a development .env. The browser test uses port 31842 and creates and drops a temporary database schema. Use a development Redis instance because rider locations and rate limits are written to it.
+
 ## Verify on Windows
 
 Use Node 22.18+ and Docker Desktop with Linux containers. Extract the archive into a new directory. Keep port 3000 free. In PowerShell inside the directory containing package.json run
@@ -10,7 +20,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\verify.ps1
 
 The script creates an evaluation-only .env if absent, starts two replicas each of the API, dispatch and notification processes, runs the tests, simulates 300 orders over 120 seconds, and checks PostgreSQL invariants. The stack stays up for inspection. Stop with `docker compose -p tomato-verification down`. The script is intended for disposable local data. Do not expose the demo credentials or mock provider on a real payment environment.
 
-Open http://localhost:3000/docs for the contract and /ops.html for the admin dashboard. Supply an admin bearer token without the Bearer prefix. Never use the example JWT secret on a publicly accessible deployment.
+Open http://localhost:3000/docs for the contract, /demo.html for the evaluation console or /ops.html for the legacy operations summary. The legacy summary takes an admin token without the Bearer prefix. Never use the example JWT secret on a publicly accessible deployment.
 
 ## Changes since v2
 
