@@ -1,0 +1,276 @@
+﻿import type {Actor,Point,PublicOrder,TrackingPayload} from '../backend/src/types.js';
+type Session=Actor & {token:string};
+const session:Session|null=JSON.parse(sessionStorage.getItem('tomato')||'null');
+const board=document.querySelector<HTMLElement>('#board')!, nav=document.querySelector('nav')!;
+const notice=(s:string)=>document.querySelector('#notice')!.textContent=s;
+function add<K extends keyof HTMLElementTagNameMap>(parent:HTMLElement,tag:K,text='',style=''){
+ const node=document.createElement(tag);
+ node.textContent=text;node.className=style;parent.append(node);return node;
+}
+function panel(title:string){
+ const p=add(board,'section','','panel');
+ add(p,'h2',title);return p;
+}
+function handle(e:unknown){notice(e instanceof Error?e.message:String(e))}
+type Action=()=>Promise<unknown>|void;
+function button(parent:HTMLElement,title:string,action:Action,style=''){
+ const b=add(parent,'button',title,style);b.type='button';
+ b.onclick=async()=>{b.disabled=true;notice('');try{await action()}catch(e){handle(e)}finally{b.disabled=false}};
+ return b;
+}
+function submit(f:HTMLFormElement,title:string,action:Action){
+ const b=add(f,'button',title);
+ f.onsubmit=async e=>{e.preventDefault();if(b.disabled)return;b.disabled=true;notice('');
+ try{await action()}catch(e){handle(e)}finally{b.disabled=false}};
+ return b;
+}
+function field(p:HTMLElement,title:string,type='text',value=''){
+ const i=add(add(p,'label',title),'input');i.type=type;i.required=true;i.value=value;return i;
+}
+function coordinates(p:HTMLElement){
+ const lat=field(p,'Latitude','number'),lng=field(p,'Longitude','number');
+ lat.step=lng.step='any';
+ button(p,'Use my location',()=>navigator.geolocation.getCurrentPosition(
+ ({coords})=>{lat.value=String(coords.latitude);lng.value=String(coords.longitude)},e=>notice(e.message)),'secondary');
+ return ()=>({lat:+lat.value,lng:+lng.value});
+}
+async function request(path:string,body?:unknown,key?:string,signal?:AbortSignal){
+ const headers:Record<string,string>={};
+ if(session)headers.Authorization='Bearer '+session.token;
+ if(key)headers['Idempotency-Key']=key;
+ if(body)headers['Content-Type']='application/json';
+ const r=await fetch(path,{headers,method:body?'POST':'GET',body:JSON.stringify(body),signal,cache:'no-store'});
+ if(r.status===401&&session)logout();
+ if(!r.ok)throw Error((await r.json().catch(()=>null))?.error?.message||'Request failed '+r.status);
+ return r;
+}
+async function api<T>(path:string,body?:unknown,key?:string):Promise<T>{
+ return (await request('/api/'+path,body,key)).json();
+}
+function logout(){sessionStorage.removeItem('tomato');location.reload()}
+function credentials(f:HTMLElement){
+ const email=field(f,'Email','email'),password=field(f,'Password','password');password.minLength=8;
+ return ()=>({email:email.value,password:password.value});
+}
+function login(){
+ add(nav,'a','Demo console').href='/demo.html';
+ document.querySelector('#intro')!.textContent='Sign in to open your customer, restaurant, rider or admin dashboard.';
+ for(const mode of ['login','register']){
+  const p=panel(mode==='login'?'Sign in':'New customer');
+  const f=add(p,'form'),values=credentials(f);
+  submit(f,mode==='login'?'Sign in':'Create account',async()=>{
+   const user=await api<Session>('auth/'+mode,values());
+   sessionStorage.setItem('tomato',JSON.stringify(user));location.reload();
+  });
+ }
+}
+const money=(v:number)=>Number(v).toFixed(2);
+const point=(p:Point)=>p.lat+', '+p.lng;
+const label=(v:string)=>v.replaceAll('_',' ').toLowerCase();
+const short=(id:string)=>'#'+id.slice(0,8);
+let stream:AbortController|undefined;
+async function track(id:string,out:HTMLElement){
+ stream?.abort();const controller=stream=new AbortController();
+ try{
+  out.textContent='Connecting…';
+  const response=await request('/api/orders/'+id+'/track',undefined,undefined,controller.signal);
+  const reader=response.body!.pipeThrough(new TextDecoderStream()).getReader();
+  let buffer='';
+  while(true){
+   const {value,done}=await reader.read();if(done)break;
+   const lines=(buffer+value).split('\n');buffer=lines.pop()!;
+   for(const line of lines)if(line.startsWith('data:')){
+    const t:TrackingPayload=JSON.parse(line.slice(5));
+    out.textContent=[label(t.status),label(t.payment_status),t.eta_seconds==null?'ETA unavailable':Math.ceil(t.eta_seconds/60)+' min',
+     t.rider_location?(t.rider_online?'Rider at ':'Last seen at ')+point(t.rider_location):''].filter(Boolean).join(' · ');
+   }
+  }
+ }finally{out.append(' · Tracking ended')}
+}
+function orders({role}:Session){
+ const p=panel(role==='rider'?'My deliveries':role==='restaurant'?'Kitchen queue':'Orders');
+ const list=add(p,'div'),pager=add(p,'div','','actions');
+ let offset=0,version=0;
+ async function refresh(){
+  const current=++version;
+  const data=await api<{orders:PublicOrder[],more:boolean}>('orders?offset='+offset);
+  if(current!==version)return;
+  stream?.abort();list.replaceChildren();pager.replaceChildren();
+  if(!data.orders.length)add(list,'p','No orders here yet.');
+  for(const o of data.orders){
+   const card=add(list,'article'),path='orders/'+o.id;
+   add(card,'strong',short(o.id)+' · '+label(o.status));
+   add(card,'p',o.items.map(i=>i.quantity+' × '+i.name).join(', '));
+   add(card,'p',money(o.total)+' · Payment '+label(o.payment_status)+(o.refund_status==='NONE'?'':' · Refund '+label(o.refund_status)));
+   const info=add(card,'details');add(info,'summary','Order details');
+   info.ontoggle=()=>{if(info.open)api<PublicOrder>(path).then(d=>{
+    details.textContent=[d.id,new Date(d.created_at).toLocaleString(),'Restaurant '+d.restaurant_id,'Pickup '+point(d.pickup),'Delivery '+point(d.delivery),'Rider '+(d.rider_id||'unassigned')].join(' · ');
+   }).catch(handle)};
+   const details=add(info,'p');
+   const actions=add(card,'div','','actions'),output=add(card,'div');
+   const change=(title:string,status:string)=>button(actions,title,async()=>{
+    if(status==='CANCELLED'&&!confirm('Cancel '+short(o.id)+'?'))return;
+    await api(path+'/status',{status});await refresh();
+   });
+   if(role==='restaurant'||role==='admin'){
+    if(o.status==='PLACED'&&o.payment_status==='PAID')change('Accept','ACCEPTED');
+    if(o.status==='ACCEPTED')change('Ready for pickup','READY');
+    button(actions,'Check delay',async()=>{
+     const d=await api<{delay_reason:string}>('support/delays/'+o.id);answer.textContent=label(d.delay_reason);
+    },'secondary');
+   }
+   if(role==='rider'||role==='admin'){
+    if(o.status==='READY'&&o.rider_id)change('Pick up','PICKED_UP');
+    if(o.status==='PICKED_UP')change('Delivered','DELIVERED');
+   }
+   if(role!=='rider'&&['PLACED','ACCEPTED','READY'].includes(o.status))change('Cancel','CANCELLED');
+   const live=add(output,'p'),answer=add(output,'p');
+   if(!['DELIVERED','CANCELLED'].includes(o.status)){
+    button(actions,'Track live',()=>track(o.id,live),'secondary');
+   }
+   if(role==='customer'||role==='admin'){
+    const help=add(card,'details');add(help,'summary','Ask order support');
+    const f=add(help,'form'),q=field(f,'Tracking or delay question');q.maxLength=1000;
+    submit(f,'Ask',async()=>{
+     const result=await api<{answer:string}>('support/ask',{order_id:o.id,question:q.value});
+     answer.textContent=result.answer;
+    });
+   }
+  }
+  if(offset)button(pager,'Previous',()=>{offset-=50;return refresh()});
+  if(data.more)button(pager,'Next',()=>{offset+=50;return refresh()});
+ }
+ button(nav,'Refresh orders',refresh,'secondary');refresh().catch(handle);
+ return ()=>{offset=0;return refresh()};
+}
+
+type Dish={id:string;sku:string;name:string;price_minor:number;active?:boolean};
+async function menu(user:Session,refresh:()=>Promise<void>){
+ const shopping=user.role==='customer',p=panel(shopping?'Place an order':'Manage menu');
+ let id=user.id;
+ const content=add(p,'div');
+ if(user.role!=='restaurant'){
+  const {restaurants}=await api<{restaurants:(Point&{id:string;accepting_orders:boolean})[]}>('restaurants');
+  const select=add(add(p,'label','Restaurant'),'select');p.append(content);
+  select.add(new Option('Choose a restaurant',''));
+  for(const r of restaurants){
+   const option=new Option(short(r.id)+' · '+point(r)+(r.accepting_orders?'':' · Closed'),r.id);
+   option.disabled=shopping&&!r.accepting_orders;select.add(option);
+  }
+  select.onchange=()=>{id=select.value;load().catch(handle)};
+  if(!restaurants.length)add(content,'p','No restaurants available.');
+ }else await load();
+ async function load(){
+  content.replaceChildren();if(!id)return;
+  const path='restaurants/'+id+'/menu';
+  const {menu}=await api<{menu:Dish[]}>(path+(shopping?'':'?manage=1'));
+  if(path!=='restaurants/'+id+'/menu')return;
+  const f=add(content,'form');
+  if(shopping){
+   if(!menu.length){add(f,'p','No dishes available.');return}
+   const items=menu.map(d=>{
+    const row=add(f,'label',d.name+' · '+money(d.price_minor/100),'stat');
+    const qty=add(row,'input');qty.type='number';qty.min='0';qty.max='20';qty.value='0';
+    return {d,qty};
+   });
+   const total=add(f,'h3');
+   (f.oninput=()=>{total.textContent='Total '+money(items.reduce((sum,{qty,d})=>sum+Number(qty.value)*d.price_minor,0)/100)})();
+   add(f,'p','Delivery coordinates');const delivery=coordinates(f);
+   add(f,'p','Payment is confirmed separately by the payment provider.');
+   let last='',key='';
+   submit(f,'Place order',async()=>{
+    const body={restaurant_id:id,delivery:delivery(),items:items.filter(x=>+x.qty.value>0).map(({d,qty})=>({menu_item_id:d.id,quantity:+qty.value}))};
+    if(!body.items.length)throw Error('Choose at least one dish.');
+    if(last!==JSON.stringify(body)){last=JSON.stringify(body);key=crypto.randomUUID()}
+    const order=await api<PublicOrder>('orders',body,key);
+    last='';notice('Order '+short(order.id)+' placed.');f.reset();total.textContent='Total 0.00';await refresh();
+   });
+  }else{
+   const sku=field(f,'SKU'),name=field(f,'Dish name'),price=field(f,'Price','number');
+   price.step='0.01';price.min='0.01';sku.pattern='[a-zA-Z0-9_\\-]+';
+   const active=add(add(f,'label','Available'),'input');active.type='checkbox';active.defaultChecked=true;
+   submit(f,'Save dish',async()=>{
+    await api(path,{sku:sku.value,name:name.value,price_minor:Math.round(+price.value*100),active:active.checked});
+    await load();notice('Menu saved.');
+   });
+   for(const d of menu){
+    const row=add(content,'article',d.name+' · '+money(d.price_minor/100)+(d.active?'':' · Hidden'),'stat');
+    button(row,'Edit',()=>{sku.value=d.sku;name.value=d.name;price.value=money(d.price_minor/100);active.checked=!!d.active;name.focus()},'secondary');
+   }
+  }
+ }
+}
+function rider(user:Session,refresh:()=>Promise<void>){
+ const p=panel('Delivery offers'),path='riders/'+user.id;
+ const f=add(p,'form'),coords=coordinates(f);
+ add(f,'p','Update your position regularly to stay available for dispatch.');
+ const offers=add(p,'div'),route=add(p,'div');
+ async function update(){
+  const data=await api<{offers:{offer_id:string;order_id:string}[]}>(path+'/offers');
+  offers.replaceChildren();
+  if(!data.offers.length)add(offers,'p','No pending offers.');
+  for(const o of data.offers)button(offers,'Accept '+short(o.order_id),async()=>{
+   await api(path+'/offers/'+o.offer_id+'/accept',{});await Promise.all([refresh(),update()]);
+  });
+  const plan=await api<{stops:(Point&{order_id:string;type:string})[];total_distance_km:number|null}>(path+'/route');
+  route.replaceChildren();add(route,'h3','Route');
+  add(route,'p',plan.total_distance_km===null?'Update location to plan your route.':plan.total_distance_km+' km');
+  for(const s of plan.stops)add(route,'p',s.type+' '+short(s.order_id)+' · '+point(s));
+ }
+ submit(f,'Update location',async()=>{await api(path+'/location',coords());notice('Location updated.');await update()});
+ button(f,'Refresh offers and route',update,'secondary');
+ update().catch(handle);setInterval(()=>{if(!document.hidden)update().catch(handle)},5000);
+}
+function admin(){
+ const p=panel('Operations'),body=add(p,'div');
+ async function update(){
+  const [summary,{alerts},{refunds}]=await Promise.all([
+   api<{alerts:string;reviews:string;refunds:string;zones:{x:number;y:number;waiting:string;oldest:string;surge:boolean}[]}>('ops/summary'),
+   api<{alerts:{order_id:string;first_seen_at:string}[]}>('ops/dispatch-alerts'),
+   api<{refunds:{id:string;order_id:string;amount:number;reason:string}[]}>('ops/refunds')
+  ]);
+  body.replaceChildren();
+  add(body,'strong',summary.alerts+' alerts · '+summary.reviews+' payment reviews · '+summary.refunds+' refunds');
+  for(const z of summary.zones)add(body,'p','Zone '+z.x+', '+z.y+' · '+z.waiting+' waiting since '+new Date(z.oldest).toLocaleString()+(z.surge?' · Surge':''));
+  for(const a of alerts)add(body,'p','Dispatch alert · '+a.order_id+' · '+new Date(a.first_seen_at).toLocaleString());
+  for(const r of refunds){
+   const f=add(body,'form');add(f,'p',r.order_id+' · '+label(r.reason)+' · '+money(r.amount));
+   const reference=field(f,'Completed refund reference');
+   submit(f,'Confirm refund',async()=>{
+    await api('ops/refunds/'+r.id+'/confirm',{reference:reference.value});await update();notice('Refund confirmed.');
+   });
+  }
+ }
+ button(p,'Refresh operations',update);update().catch(handle);
+ const diagnostics=add(p,'details');add(diagnostics,'summary','Service health and metrics');
+ const result=add(diagnostics,'pre');
+ button(diagnostics,'Check services',async()=>{
+  result.textContent=(await Promise.all(['/health','/ready','/metrics'].map(async path=>(await request(path)).text()))).join('\n');
+ });
+ const f=add(panel('Create account'),'form'),values=credentials(f),role=add(add(f,'label','Role'),'select');
+ for(const r of ['restaurant','rider','customer'])role.add(new Option(r,r));
+ const locationFields=add(f,'div'),coords=coordinates(locationFields),capacity=field(f,'Rider capacity','number','2');
+ capacity.min='1';capacity.max='20';
+ (role.onchange=()=>{
+  locationFields.hidden=role.value!=='restaurant';
+  locationFields.querySelectorAll('input').forEach(i=>i.disabled=!!locationFields.hidden);
+  capacity.parentElement!.hidden=capacity.disabled=role.value!=='rider';
+ })();
+ submit(f,'Create account',async()=>{
+  const actor=await api<Actor>('auth/provision',{...values(),role:role.value,...(role.value==='restaurant'?coords():role.value==='rider'?{capacity:+capacity.value}:{})});
+  notice('Created '+actor.role+' '+actor.id+'. Reload to update the directory.');f.reset();role.dispatchEvent(new Event('change'));
+ });
+ add(nav,'a','API docs').href='/docs';
+}
+if(!session)login();
+else{
+ const {role}=session;
+ document.querySelector('.eyebrow')!.textContent=role.toUpperCase()+' DASHBOARD';
+ document.querySelector('h1')!.textContent={customer:'Your next meal.',restaurant:'Your kitchen.',rider:'On the road.',admin:'Delivery operations.'}[role];
+ document.querySelector('#intro')!.textContent='Signed in as '+role+' '+short(session.id);
+ button(nav,'Sign out',logout);
+ if(role==='admin')admin();
+ const refresh=orders(session);
+ if(role==='rider')rider(session,refresh);
+ else menu(session,refresh).catch(handle);
+}
