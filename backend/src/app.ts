@@ -1,3 +1,4 @@
+import {addresses} from './modules/auth/address.routes.js';
 import express from 'express';
 import swaggerUi from 'swagger-ui-dist';
 import helmet from 'helmet';
@@ -38,6 +39,7 @@ app.use('/api/payments',paymentRoutes);
 app.use(express.json({limit:'64kb'}));
 app.use('/api/auth',rateLimit('auth',25,60),authRoutes);
 app.use('/api/orders',orderRoutes);
+app.use('/api/addresses',addresses);
 app.use('/api/riders',riderRoutes);
 app.use('/api/restaurants',menuRoutes);
 app.use('/api/support',supportRoutes);

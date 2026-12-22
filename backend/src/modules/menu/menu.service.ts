@@ -6,5 +6,5 @@ export async function seedMenu(c:pg.PoolClient,restaurantId:string){
 }
 export async function listMenu(restaurantId:string){
  const {rows}=await pool.query<MenuRow>('SELECT * FROM menu_items WHERE restaurant_id=$1 AND active ORDER BY sku',[restaurantId]);
- return rows.map(x=>({id:x.id,sku:x.sku,name:x.name,price:Number(x.price_minor)/100,price_minor:Number(x.price_minor)}));
+ return rows.map(x=>({id:x.id,sku:x.sku,name:x.name,description:x.description,category:x.category,price:Number(x.price_minor)/100,price_minor:Number(x.price_minor)}));
 }

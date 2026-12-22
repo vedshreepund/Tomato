@@ -22,6 +22,11 @@ orderRoutes.post('/',allow('customer'),rateLimit('orders',60,60,'actor'),async(r
  const result=await createOrder(req.actor,key,req.body);
  res.status(result.created?201:200).json(result.order);
 });
+orderRoutes.get('/:id/events',async(req,res)=>{
+ const o=await findOrder(idParam(req));checkAccess(o,req.actor);
+ const {rows}=await pool.query(`SELECT type,created_at,data->'surge' AS surge FROM order_events WHERE order_id=$1 ORDER BY id`,[o.id]);
+ res.json({events:rows});
+});
 orderRoutes.get('/:id/track',async(req,res)=>openTracking(req,res,idParam(req)));
 orderRoutes.get('/:id',async(req,res)=>{
  const o=await findOrder(idParam(req));checkAccess(o,req.actor);res.json(publicOrder(o));

@@ -151,6 +151,10 @@
           "order_id": {
             "type": "string",
             "format": "uuid"
+          },
+          "expires_at": {
+            "type": "string",
+            "format": "date-time"
           }
         }
       },
@@ -271,6 +275,27 @@
                       }
                     }
                   }
+                },
+                "example": {
+                  "customers": [
+                    {
+                      "id": "650e8400-e29b-41d4-a716-446655440000",
+                      "token": "example"
+                    }
+                  ],
+                  "restaurants": [
+                    {
+                      "id": "650e8400-e29b-41d4-a716-446655440000",
+                      "token": "example"
+                    }
+                  ],
+                  "riders": [
+                    {
+                      "id": "650e8400-e29b-41d4-a716-446655440000",
+                      "token": "example",
+                      "capacity": 2
+                    }
+                  ]
                 }
               }
             }
@@ -281,6 +306,13 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": {
+                    "code": "VALIDATION_ERROR",
+                    "message": "Validation error",
+                    "request_id": "650e8400-e29b-41d4-a716-446655440000"
+                  }
                 }
               }
             }
@@ -291,6 +323,13 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": {
+                    "code": "UNAUTHORIZED",
+                    "message": "Invalid or missing authentication",
+                    "request_id": "650e8400-e29b-41d4-a716-446655440000"
+                  }
                 }
               }
             }
@@ -301,6 +340,13 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": {
+                    "code": "FORBIDDEN",
+                    "message": "Forbidden",
+                    "request_id": "650e8400-e29b-41d4-a716-446655440000"
+                  }
                 }
               }
             }
@@ -311,6 +357,13 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": {
+                    "code": "CONFLICT",
+                    "message": "Conflict",
+                    "request_id": "650e8400-e29b-41d4-a716-446655440000"
+                  }
                 }
               }
             }
@@ -362,6 +415,15 @@
                   "customers",
                   "near"
                 ]
+              },
+              "example": {
+                "riders": 1,
+                "restaurants": 1,
+                "customers": 1,
+                "near": {
+                  "lat": 19.88,
+                  "lng": 75.34
+                }
               }
             }
           }
@@ -371,9 +433,75 @@
     "/api/orders": {
       "get": {
         "summary": "List up to 50 authorized orders, active first",
-        "security": [{"bearerAuth": []}],
-        "parameters": [{"name":"offset","in":"query","schema":{"type":"integer","minimum":0}}],
-        "responses": {"200":{"description":"Orders and a more flag"}}
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "offset",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "example": 0
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Orders and a more flag",
+            "content": {
+              "application/json": {
+                "example": {
+                  "orders": [
+                    {
+                      "id": "650e8400-e29b-41d4-a716-446655440000",
+                      "status": "PLACED",
+                      "total": 199,
+                      "payment_status": "PENDING",
+                      "refund_status": "NONE",
+                      "pickup": {
+                        "lat": 19.88,
+                        "lng": 75.34
+                      },
+                      "delivery": {
+                        "lat": 19.88,
+                        "lng": 75.34
+                      },
+                      "items": [
+                        {
+                          "name": "Meal",
+                          "quantity": 1,
+                          "unit_price_minor": 19900
+                        }
+                      ]
+                    }
+                  ],
+                  "more": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": {
+                    "code": "UNAUTHORIZED",
+                    "message": "Unauthenticated",
+                    "request_id": "650e8400-e29b-41d4-a716-446655440000"
+                  }
+                }
+              }
+            }
+          }
+        }
       },
       "post": {
         "summary": "Create an idempotent order",
@@ -389,16 +517,71 @@
             "required": true,
             "schema": {
               "type": "string"
-            }
+            },
+            "example": "checkout-1"
           }
         ],
         "responses": {
+          "200": {
+            "description": "Idempotent repeat",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Order"
+                },
+                "example": {
+                  "id": "650e8400-e29b-41d4-a716-446655440000",
+                  "status": "PLACED",
+                  "total": 199,
+                  "payment_status": "PENDING",
+                  "refund_status": "NONE",
+                  "pickup": {
+                    "lat": 19.88,
+                    "lng": 75.34
+                  },
+                  "delivery": {
+                    "lat": 19.88,
+                    "lng": 75.34
+                  },
+                  "items": [
+                    {
+                      "name": "Meal",
+                      "quantity": 1,
+                      "unit_price_minor": 19900
+                    }
+                  ]
+                }
+              }
+            }
+          },
           "201": {
             "description": "Success",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Order"
+                },
+                "example": {
+                  "id": "650e8400-e29b-41d4-a716-446655440000",
+                  "status": "PLACED",
+                  "total": 199,
+                  "payment_status": "PENDING",
+                  "refund_status": "NONE",
+                  "pickup": {
+                    "lat": 19.88,
+                    "lng": 75.34
+                  },
+                  "delivery": {
+                    "lat": 19.88,
+                    "lng": 75.34
+                  },
+                  "items": [
+                    {
+                      "name": "Meal",
+                      "quantity": 1,
+                      "unit_price_minor": 19900
+                    }
+                  ]
                 }
               }
             }
@@ -409,6 +592,13 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": {
+                    "code": "VALIDATION_ERROR",
+                    "message": "Validation error",
+                    "request_id": "650e8400-e29b-41d4-a716-446655440000"
+                  }
                 }
               }
             }
@@ -419,6 +609,13 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": {
+                    "code": "UNAUTHORIZED",
+                    "message": "Invalid or missing authentication",
+                    "request_id": "650e8400-e29b-41d4-a716-446655440000"
+                  }
                 }
               }
             }
@@ -429,6 +626,13 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": {
+                    "code": "FORBIDDEN",
+                    "message": "Forbidden",
+                    "request_id": "650e8400-e29b-41d4-a716-446655440000"
+                  }
                 }
               }
             }
@@ -439,16 +643,30 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": {
+                    "code": "CONFLICT",
+                    "message": "Conflict",
+                    "request_id": "650e8400-e29b-41d4-a716-446655440000"
+                  }
                 }
               }
             }
           },
-          "200": {
-            "description": "Idempotent repeat",
+          "429": {
+            "description": "Rate limited",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Order"
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": {
+                    "code": "RATE_LIMITED",
+                    "message": "Rate limited",
+                    "request_id": "650e8400-e29b-41d4-a716-446655440000"
+                  }
                 }
               }
             }
@@ -511,11 +729,24 @@
                     }
                   }
                 }
+              },
+              "example": {
+                "restaurant_id": "650e8400-e29b-41d4-a716-446655440000",
+                "items": [
+                  {
+                    "sku": "meal",
+                    "quantity": 1
+                  }
+                ],
+                "delivery": {
+                  "lat": 19.88,
+                  "lng": 75.34
+                }
               }
             }
           }
         },
-        "description": "Customer only. Price comes from the restaurant menu in integer minor units; client price/total are ignored. Same key and same normalized item/quantity/delivery request returns original order even after a menu price change."
+        "description": "Customer only. Price comes from the restaurant menu in integer minor units; client price/total are ignored. Same key and same normalized item/quantity/delivery request returns original order even after a menu price change. Idempotency-Key is required (1?128 characters). Reuse only for the same order. Conflicts return 409."
       }
     },
     "/api/orders/{id}": {
@@ -534,7 +765,8 @@
             "schema": {
               "type": "string",
               "format": "uuid"
-            }
+            },
+            "example": "650e8400-e29b-41d4-a716-446655440000"
           }
         ],
         "responses": {
@@ -544,6 +776,28 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Order"
+                },
+                "example": {
+                  "id": "650e8400-e29b-41d4-a716-446655440000",
+                  "status": "PLACED",
+                  "total": 199,
+                  "payment_status": "PENDING",
+                  "refund_status": "NONE",
+                  "pickup": {
+                    "lat": 19.88,
+                    "lng": 75.34
+                  },
+                  "delivery": {
+                    "lat": 19.88,
+                    "lng": 75.34
+                  },
+                  "items": [
+                    {
+                      "name": "Meal",
+                      "quantity": 1,
+                      "unit_price_minor": 19900
+                    }
+                  ]
                 }
               }
             }
@@ -554,6 +808,13 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": {
+                    "code": "VALIDATION_ERROR",
+                    "message": "Validation error",
+                    "request_id": "650e8400-e29b-41d4-a716-446655440000"
+                  }
                 }
               }
             }
@@ -564,6 +825,13 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": {
+                    "code": "UNAUTHORIZED",
+                    "message": "Invalid or missing authentication",
+                    "request_id": "650e8400-e29b-41d4-a716-446655440000"
+                  }
                 }
               }
             }
@@ -574,6 +842,13 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": {
+                    "code": "FORBIDDEN",
+                    "message": "Forbidden",
+                    "request_id": "650e8400-e29b-41d4-a716-446655440000"
+                  }
                 }
               }
             }
@@ -584,6 +859,13 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": {
+                    "code": "CONFLICT",
+                    "message": "Conflict",
+                    "request_id": "650e8400-e29b-41d4-a716-446655440000"
+                  }
                 }
               }
             }
@@ -607,7 +889,8 @@
             "schema": {
               "type": "string",
               "format": "uuid"
-            }
+            },
+            "example": "650e8400-e29b-41d4-a716-446655440000"
           }
         ],
         "responses": {
@@ -617,6 +900,28 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Order"
+                },
+                "example": {
+                  "id": "650e8400-e29b-41d4-a716-446655440000",
+                  "status": "ACCEPTED",
+                  "total": 199,
+                  "payment_status": "PAID",
+                  "refund_status": "NONE",
+                  "pickup": {
+                    "lat": 19.88,
+                    "lng": 75.34
+                  },
+                  "delivery": {
+                    "lat": 19.88,
+                    "lng": 75.34
+                  },
+                  "items": [
+                    {
+                      "name": "Meal",
+                      "quantity": 1,
+                      "unit_price_minor": 19900
+                    }
+                  ]
                 }
               }
             }
@@ -627,6 +932,13 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": {
+                    "code": "VALIDATION_ERROR",
+                    "message": "Validation error",
+                    "request_id": "650e8400-e29b-41d4-a716-446655440000"
+                  }
                 }
               }
             }
@@ -637,6 +949,13 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": {
+                    "code": "UNAUTHORIZED",
+                    "message": "Invalid or missing authentication",
+                    "request_id": "650e8400-e29b-41d4-a716-446655440000"
+                  }
                 }
               }
             }
@@ -647,6 +966,13 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": {
+                    "code": "FORBIDDEN",
+                    "message": "Forbidden",
+                    "request_id": "650e8400-e29b-41d4-a716-446655440000"
+                  }
                 }
               }
             }
@@ -657,6 +983,13 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": {
+                    "code": "CONFLICT",
+                    "message": "Conflict",
+                    "request_id": "650e8400-e29b-41d4-a716-446655440000"
+                  }
                 }
               }
             }
@@ -683,6 +1016,9 @@
                 "required": [
                   "status"
                 ]
+              },
+              "example": {
+                "status": "ACCEPTED"
               }
             }
           }
@@ -705,7 +1041,8 @@
             "schema": {
               "type": "string",
               "format": "uuid"
-            }
+            },
+            "example": "650e8400-e29b-41d4-a716-446655440000"
           }
         ],
         "responses": {
@@ -716,6 +1053,12 @@
                 "schema": {
                   "type": "object",
                   "additionalProperties": true
+                },
+                "example": {
+                  "rider_id": "650e8400-e29b-41d4-a716-446655440000",
+                  "lat": 19.88,
+                  "lng": 75.34,
+                  "timestamp": 1767261600000
                 }
               }
             }
@@ -726,6 +1069,13 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": {
+                    "code": "VALIDATION_ERROR",
+                    "message": "Validation error",
+                    "request_id": "650e8400-e29b-41d4-a716-446655440000"
+                  }
                 }
               }
             }
@@ -736,6 +1086,13 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": {
+                    "code": "UNAUTHORIZED",
+                    "message": "Invalid or missing authentication",
+                    "request_id": "650e8400-e29b-41d4-a716-446655440000"
+                  }
                 }
               }
             }
@@ -746,6 +1103,13 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": {
+                    "code": "FORBIDDEN",
+                    "message": "Forbidden",
+                    "request_id": "650e8400-e29b-41d4-a716-446655440000"
+                  }
                 }
               }
             }
@@ -756,6 +1120,30 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": {
+                    "code": "CONFLICT",
+                    "message": "Conflict",
+                    "request_id": "650e8400-e29b-41d4-a716-446655440000"
+                  }
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limited",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": {
+                    "code": "RATE_LIMITED",
+                    "message": "Rate limited",
+                    "request_id": "650e8400-e29b-41d4-a716-446655440000"
+                  }
                 }
               }
             }
@@ -783,6 +1171,10 @@
                     "maximum": 180
                   }
                 }
+              },
+              "example": {
+                "lat": 19.88,
+                "lng": 75.34
               }
             }
           }
@@ -806,7 +1198,8 @@
             "schema": {
               "type": "string",
               "format": "uuid"
-            }
+            },
+            "example": "650e8400-e29b-41d4-a716-446655440000"
           }
         ],
         "responses": {
@@ -841,6 +1234,15 @@
                       }
                     }
                   }
+                },
+                "example": {
+                  "offers": [
+                    {
+                      "offer_id": "650e8400-e29b-41d4-a716-446655440000",
+                      "order_id": "650e8400-e29b-41d4-a716-446655440000",
+                      "expires_at": "2026-01-01T10:00:00Z"
+                    }
+                  ]
                 }
               }
             }
@@ -851,6 +1253,13 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": {
+                    "code": "VALIDATION_ERROR",
+                    "message": "Validation error",
+                    "request_id": "650e8400-e29b-41d4-a716-446655440000"
+                  }
                 }
               }
             }
@@ -861,6 +1270,13 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": {
+                    "code": "UNAUTHORIZED",
+                    "message": "Invalid or missing authentication",
+                    "request_id": "650e8400-e29b-41d4-a716-446655440000"
+                  }
                 }
               }
             }
@@ -871,6 +1287,13 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": {
+                    "code": "FORBIDDEN",
+                    "message": "Forbidden",
+                    "request_id": "650e8400-e29b-41d4-a716-446655440000"
+                  }
                 }
               }
             }
@@ -881,6 +1304,13 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": {
+                    "code": "CONFLICT",
+                    "message": "Conflict",
+                    "request_id": "650e8400-e29b-41d4-a716-446655440000"
+                  }
                 }
               }
             }
@@ -904,7 +1334,8 @@
             "schema": {
               "type": "string",
               "format": "uuid"
-            }
+            },
+            "example": "650e8400-e29b-41d4-a716-446655440000"
           },
           {
             "in": "path",
@@ -913,7 +1344,8 @@
             "schema": {
               "type": "string",
               "format": "uuid"
-            }
+            },
+            "example": "650e8400-e29b-41d4-a716-446655440000"
           }
         ],
         "responses": {
@@ -923,6 +1355,29 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Order"
+                },
+                "example": {
+                  "id": "650e8400-e29b-41d4-a716-446655440000",
+                  "status": "READY",
+                  "total": 199,
+                  "payment_status": "PENDING",
+                  "refund_status": "NONE",
+                  "pickup": {
+                    "lat": 19.88,
+                    "lng": 75.34
+                  },
+                  "delivery": {
+                    "lat": 19.88,
+                    "lng": 75.34
+                  },
+                  "items": [
+                    {
+                      "name": "Meal",
+                      "quantity": 1,
+                      "unit_price_minor": 19900
+                    }
+                  ],
+                  "rider_id": "650e8400-e29b-41d4-a716-446655440000"
                 }
               }
             }
@@ -933,6 +1388,13 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": {
+                    "code": "VALIDATION_ERROR",
+                    "message": "Validation error",
+                    "request_id": "650e8400-e29b-41d4-a716-446655440000"
+                  }
                 }
               }
             }
@@ -943,6 +1405,13 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": {
+                    "code": "UNAUTHORIZED",
+                    "message": "Invalid or missing authentication",
+                    "request_id": "650e8400-e29b-41d4-a716-446655440000"
+                  }
                 }
               }
             }
@@ -953,6 +1422,13 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": {
+                    "code": "FORBIDDEN",
+                    "message": "Forbidden",
+                    "request_id": "650e8400-e29b-41d4-a716-446655440000"
+                  }
                 }
               }
             }
@@ -963,6 +1439,13 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": {
+                    "code": "CONFLICT",
+                    "message": "Conflict",
+                    "request_id": "650e8400-e29b-41d4-a716-446655440000"
+                  }
                 }
               }
             }
@@ -975,7 +1458,8 @@
               "schema": {
                 "type": "object",
                 "additionalProperties": true
-              }
+              },
+              "example": {}
             }
           }
         }
@@ -992,7 +1476,8 @@
             "required": true,
             "schema": {
               "type": "string"
-            }
+            },
+            "example": "t=1767261600,v1=<hex>"
           }
         ],
         "responses": {
@@ -1003,6 +1488,11 @@
                 "schema": {
                   "type": "object",
                   "additionalProperties": true
+                },
+                "example": {
+                  "received": true,
+                  "duplicate": false,
+                  "refund_required": false
                 }
               }
             }
@@ -1013,6 +1503,13 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": {
+                    "code": "VALIDATION_ERROR",
+                    "message": "Validation error",
+                    "request_id": "650e8400-e29b-41d4-a716-446655440000"
+                  }
                 }
               }
             }
@@ -1023,6 +1520,13 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": {
+                    "code": "UNAUTHORIZED",
+                    "message": "Invalid or missing authentication",
+                    "request_id": "650e8400-e29b-41d4-a716-446655440000"
+                  }
                 }
               }
             }
@@ -1033,6 +1537,13 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": {
+                    "code": "FORBIDDEN",
+                    "message": "Forbidden",
+                    "request_id": "650e8400-e29b-41d4-a716-446655440000"
+                  }
                 }
               }
             }
@@ -1043,6 +1554,13 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": {
+                    "code": "CONFLICT",
+                    "message": "Conflict",
+                    "request_id": "650e8400-e29b-41d4-a716-446655440000"
+                  }
                 }
               }
             }
@@ -1086,11 +1604,19 @@
                   "type",
                   "data"
                 ]
+              },
+              "example": {
+                "id": "event-1",
+                "type": "payment.succeeded",
+                "data": {
+                  "order_id": "650e8400-e29b-41d4-a716-446655440000",
+                  "amount": 199
+                }
               }
             }
           }
         },
-        "description": "Optional data.capture_id deduplicates different events for the same capture."
+        "description": "Optional data.capture_id deduplicates different events for the same capture. X-Signature is t=<unix>,v1=<hex HMAC-SHA256(secret, timestamp + \".\" + raw body)> using original bytes within 300 seconds."
       }
     },
     "/api/orders/{id}/track": {
@@ -1109,7 +1635,8 @@
             "schema": {
               "type": "string",
               "format": "uuid"
-            }
+            },
+            "example": "650e8400-e29b-41d4-a716-446655440000"
           }
         ],
         "responses": {
@@ -1119,7 +1646,8 @@
               "text/event-stream": {
                 "schema": {
                   "type": "string"
-                }
+                },
+                "example": "event: tracking\ndata: {\"id\":\"650e8400-e29b-41d4-a716-446655440000\",\"status\":\"PLACED\",\"eta_seconds\":900,\"rider_location\":null}\n\n"
               }
             }
           },
@@ -1129,6 +1657,13 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": {
+                    "code": "VALIDATION_ERROR",
+                    "message": "Validation error",
+                    "request_id": "650e8400-e29b-41d4-a716-446655440000"
+                  }
                 }
               }
             }
@@ -1139,6 +1674,13 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": {
+                    "code": "UNAUTHORIZED",
+                    "message": "Invalid or missing authentication",
+                    "request_id": "650e8400-e29b-41d4-a716-446655440000"
+                  }
                 }
               }
             }
@@ -1149,6 +1691,13 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": {
+                    "code": "FORBIDDEN",
+                    "message": "Forbidden",
+                    "request_id": "650e8400-e29b-41d4-a716-446655440000"
+                  }
                 }
               }
             }
@@ -1159,6 +1708,13 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": {
+                    "code": "CONFLICT",
+                    "message": "Conflict",
+                    "request_id": "650e8400-e29b-41d4-a716-446655440000"
+                  }
                 }
               }
             }
@@ -1184,6 +1740,14 @@
                 "schema": {
                   "type": "object",
                   "additionalProperties": true
+                },
+                "example": {
+                  "answer": "Your order has been placed.",
+                  "status": "PLACED",
+                  "source": "template",
+                  "intent": "tracking",
+                  "delay_reason": "PAYMENT_PENDING",
+                  "eta_seconds": 900
                 }
               }
             }
@@ -1194,6 +1758,13 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": {
+                    "code": "VALIDATION_ERROR",
+                    "message": "Validation error",
+                    "request_id": "650e8400-e29b-41d4-a716-446655440000"
+                  }
                 }
               }
             }
@@ -1204,6 +1775,13 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": {
+                    "code": "UNAUTHORIZED",
+                    "message": "Invalid or missing authentication",
+                    "request_id": "650e8400-e29b-41d4-a716-446655440000"
+                  }
                 }
               }
             }
@@ -1214,6 +1792,13 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": {
+                    "code": "FORBIDDEN",
+                    "message": "Forbidden",
+                    "request_id": "650e8400-e29b-41d4-a716-446655440000"
+                  }
                 }
               }
             }
@@ -1224,6 +1809,30 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": {
+                    "code": "CONFLICT",
+                    "message": "Conflict",
+                    "request_id": "650e8400-e29b-41d4-a716-446655440000"
+                  }
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limited",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": {
+                    "code": "RATE_LIMITED",
+                    "message": "Rate limited",
+                    "request_id": "650e8400-e29b-41d4-a716-446655440000"
+                  }
                 }
               }
             }
@@ -1247,6 +1856,10 @@
                 "required": [
                   "question"
                 ]
+              },
+              "example": {
+                "order_id": "650e8400-e29b-41d4-a716-446655440000",
+                "question": "Where is my order?"
               }
             }
           }
@@ -1269,7 +1882,8 @@
             "schema": {
               "type": "string",
               "format": "uuid"
-            }
+            },
+            "example": "650e8400-e29b-41d4-a716-446655440000"
           }
         ],
         "responses": {
@@ -1280,6 +1894,12 @@
                 "schema": {
                   "type": "object",
                   "additionalProperties": true
+                },
+                "example": {
+                  "order_id": "650e8400-e29b-41d4-a716-446655440000",
+                  "delay_reason": "PAYMENT_PENDING",
+                  "eta_seconds": 900,
+                  "status": "PLACED"
                 }
               }
             }
@@ -1290,6 +1910,13 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": {
+                    "code": "VALIDATION_ERROR",
+                    "message": "Validation error",
+                    "request_id": "650e8400-e29b-41d4-a716-446655440000"
+                  }
                 }
               }
             }
@@ -1300,6 +1927,13 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": {
+                    "code": "UNAUTHORIZED",
+                    "message": "Invalid or missing authentication",
+                    "request_id": "650e8400-e29b-41d4-a716-446655440000"
+                  }
                 }
               }
             }
@@ -1310,6 +1944,13 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": {
+                    "code": "FORBIDDEN",
+                    "message": "Forbidden",
+                    "request_id": "650e8400-e29b-41d4-a716-446655440000"
+                  }
                 }
               }
             }
@@ -1320,6 +1961,30 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": {
+                    "code": "CONFLICT",
+                    "message": "Conflict",
+                    "request_id": "650e8400-e29b-41d4-a716-446655440000"
+                  }
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limited",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": {
+                    "code": "RATE_LIMITED",
+                    "message": "Rate limited",
+                    "request_id": "650e8400-e29b-41d4-a716-446655440000"
+                  }
                 }
               }
             }
@@ -1340,6 +2005,11 @@
                 "schema": {
                   "type": "object",
                   "additionalProperties": true
+                },
+                "example": {
+                  "id": "650e8400-e29b-41d4-a716-446655440000",
+                  "token": "example",
+                  "role": "customer"
                 }
               }
             }
@@ -1350,6 +2020,13 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": {
+                    "code": "VALIDATION_ERROR",
+                    "message": "Validation error",
+                    "request_id": "650e8400-e29b-41d4-a716-446655440000"
+                  }
                 }
               }
             }
@@ -1360,6 +2037,13 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": {
+                    "code": "UNAUTHORIZED",
+                    "message": "Invalid or missing authentication",
+                    "request_id": "650e8400-e29b-41d4-a716-446655440000"
+                  }
                 }
               }
             }
@@ -1370,6 +2054,13 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": {
+                    "code": "FORBIDDEN",
+                    "message": "Forbidden",
+                    "request_id": "650e8400-e29b-41d4-a716-446655440000"
+                  }
                 }
               }
             }
@@ -1380,6 +2071,30 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": {
+                    "code": "CONFLICT",
+                    "message": "Conflict",
+                    "request_id": "650e8400-e29b-41d4-a716-446655440000"
+                  }
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limited",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": {
+                    "code": "RATE_LIMITED",
+                    "message": "Rate limited",
+                    "request_id": "650e8400-e29b-41d4-a716-446655440000"
+                  }
                 }
               }
             }
@@ -1403,6 +2118,10 @@
                   "email",
                   "password"
                 ]
+              },
+              "example": {
+                "email": "demo@example.org",
+                "password": "demo-password"
               }
             }
           }
@@ -1422,6 +2141,11 @@
                 "schema": {
                   "type": "object",
                   "additionalProperties": true
+                },
+                "example": {
+                  "id": "650e8400-e29b-41d4-a716-446655440000",
+                  "token": "example",
+                  "role": "customer"
                 }
               }
             }
@@ -1432,6 +2156,13 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": {
+                    "code": "VALIDATION_ERROR",
+                    "message": "Validation error",
+                    "request_id": "650e8400-e29b-41d4-a716-446655440000"
+                  }
                 }
               }
             }
@@ -1442,6 +2173,13 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": {
+                    "code": "UNAUTHORIZED",
+                    "message": "Invalid or missing authentication",
+                    "request_id": "650e8400-e29b-41d4-a716-446655440000"
+                  }
                 }
               }
             }
@@ -1452,6 +2190,13 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": {
+                    "code": "FORBIDDEN",
+                    "message": "Forbidden",
+                    "request_id": "650e8400-e29b-41d4-a716-446655440000"
+                  }
                 }
               }
             }
@@ -1462,6 +2207,30 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": {
+                    "code": "CONFLICT",
+                    "message": "Conflict",
+                    "request_id": "650e8400-e29b-41d4-a716-446655440000"
+                  }
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limited",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": {
+                    "code": "RATE_LIMITED",
+                    "message": "Rate limited",
+                    "request_id": "650e8400-e29b-41d4-a716-446655440000"
+                  }
                 }
               }
             }
@@ -1485,6 +2254,10 @@
                   "email",
                   "password"
                 ]
+              },
+              "example": {
+                "email": "demo@example.org",
+                "password": "demo-password"
               }
             }
           }
@@ -1508,6 +2281,11 @@
                 "schema": {
                   "type": "object",
                   "additionalProperties": true
+                },
+                "example": {
+                  "id": "650e8400-e29b-41d4-a716-446655440000",
+                  "token": "example",
+                  "role": "restaurant"
                 }
               }
             }
@@ -1518,6 +2296,13 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": {
+                    "code": "VALIDATION_ERROR",
+                    "message": "Validation error",
+                    "request_id": "650e8400-e29b-41d4-a716-446655440000"
+                  }
                 }
               }
             }
@@ -1528,6 +2313,13 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": {
+                    "code": "UNAUTHORIZED",
+                    "message": "Invalid or missing authentication",
+                    "request_id": "650e8400-e29b-41d4-a716-446655440000"
+                  }
                 }
               }
             }
@@ -1538,6 +2330,13 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": {
+                    "code": "FORBIDDEN",
+                    "message": "Forbidden",
+                    "request_id": "650e8400-e29b-41d4-a716-446655440000"
+                  }
                 }
               }
             }
@@ -1548,6 +2347,30 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": {
+                    "code": "CONFLICT",
+                    "message": "Conflict",
+                    "request_id": "650e8400-e29b-41d4-a716-446655440000"
+                  }
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limited",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": {
+                    "code": "RATE_LIMITED",
+                    "message": "Rate limited",
+                    "request_id": "650e8400-e29b-41d4-a716-446655440000"
+                  }
                 }
               }
             }
@@ -1559,7 +2382,39 @@
             "application/json": {
               "schema": {
                 "type": "object",
-                "additionalProperties": true
+                "additionalProperties": true,
+                "properties": {
+                  "email": {
+                    "type": "string"
+                  },
+                  "password": {
+                    "type": "string"
+                  },
+                  "lat": {
+                    "type": "number"
+                  },
+                  "lng": {
+                    "type": "number"
+                  },
+                  "role": {
+                    "type": "string"
+                  },
+                  "name": {
+                    "type": "string"
+                  },
+                  "address": {
+                    "type": "string"
+                  }
+                }
+              },
+              "example": {
+                "email": "demo@example.org",
+                "password": "demo-password",
+                "lat": 19.88,
+                "lng": 75.34,
+                "role": "restaurant",
+                "name": "Kitchen",
+                "address": "Market Road"
               }
             }
           }
@@ -1579,6 +2434,9 @@
                 "schema": {
                   "type": "object",
                   "additionalProperties": true
+                },
+                "example": {
+                  "status": "ok"
                 }
               }
             }
@@ -1589,6 +2447,13 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": {
+                    "code": "VALIDATION_ERROR",
+                    "message": "Validation error",
+                    "request_id": "650e8400-e29b-41d4-a716-446655440000"
+                  }
                 }
               }
             }
@@ -1599,6 +2464,13 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": {
+                    "code": "UNAUTHORIZED",
+                    "message": "Invalid or missing authentication",
+                    "request_id": "650e8400-e29b-41d4-a716-446655440000"
+                  }
                 }
               }
             }
@@ -1609,6 +2481,13 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": {
+                    "code": "FORBIDDEN",
+                    "message": "Forbidden",
+                    "request_id": "650e8400-e29b-41d4-a716-446655440000"
+                  }
                 }
               }
             }
@@ -1619,6 +2498,13 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": {
+                    "code": "CONFLICT",
+                    "message": "Conflict",
+                    "request_id": "650e8400-e29b-41d4-a716-446655440000"
+                  }
                 }
               }
             }
@@ -1639,6 +2525,9 @@
                 "schema": {
                   "type": "object",
                   "additionalProperties": true
+                },
+                "example": {
+                  "status": "ready"
                 }
               }
             }
@@ -1649,6 +2538,13 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": {
+                    "code": "VALIDATION_ERROR",
+                    "message": "Validation error",
+                    "request_id": "650e8400-e29b-41d4-a716-446655440000"
+                  }
                 }
               }
             }
@@ -1659,6 +2555,13 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": {
+                    "code": "UNAUTHORIZED",
+                    "message": "Invalid or missing authentication",
+                    "request_id": "650e8400-e29b-41d4-a716-446655440000"
+                  }
                 }
               }
             }
@@ -1669,6 +2572,13 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": {
+                    "code": "FORBIDDEN",
+                    "message": "Forbidden",
+                    "request_id": "650e8400-e29b-41d4-a716-446655440000"
+                  }
                 }
               }
             }
@@ -1679,6 +2589,13 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": {
+                    "code": "CONFLICT",
+                    "message": "Conflict",
+                    "request_id": "650e8400-e29b-41d4-a716-446655440000"
+                  }
                 }
               }
             }
@@ -1702,21 +2619,90 @@
             "schema": {
               "type": "string",
               "format": "uuid"
-            }
+            },
+            "example": "650e8400-e29b-41d4-a716-446655440000"
           }
         ],
         "responses": {
           "200": {
-            "description": "Ordered stops with approximate distance"
+            "description": "Ordered stops with approximate distance",
+            "content": {
+              "application/json": {
+                "example": {
+                  "rider_id": "650e8400-e29b-41d4-a716-446655440000",
+                  "active_orders": 0,
+                  "stops": [],
+                  "total_distance_km": 0
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": {
+                    "code": "UNAUTHORIZED",
+                    "message": "Unauthenticated",
+                    "request_id": "650e8400-e29b-41d4-a716-446655440000"
+                  }
+                }
+              }
+            }
           }
         }
       }
     },
     "/api/restaurants": {
       "get": {
-        "summary":"List restaurant IDs, coordinates and availability",
-        "security":[{"bearerAuth":[]}],
-        "responses":{"200":{"description":"Restaurant directory"}}
+        "summary": "List restaurant IDs, coordinates and availability",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Restaurant directory",
+            "content": {
+              "application/json": {
+                "example": {
+                  "restaurants": [
+                    {
+                      "id": "650e8400-e29b-41d4-a716-446655440000",
+                      "name": "Kitchen",
+                      "address": "Market Road",
+                      "lat": 19.88,
+                      "lng": 75.34,
+                      "accepting_orders": true
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": {
+                    "code": "UNAUTHORIZED",
+                    "message": "Unauthenticated",
+                    "request_id": "650e8400-e29b-41d4-a716-446655440000"
+                  }
+                }
+              }
+            }
+          }
+        }
       }
     },
     "/api/restaurants/{id}/menu": {
@@ -1729,17 +2715,73 @@
         ],
         "responses": {
           "200": {
-            "description": "Success"
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "example": {
+                  "menu": [
+                    {
+                      "id": "650e8400-e29b-41d4-a716-446655440000",
+                      "sku": "meal",
+                      "name": "Meal",
+                      "price_minor": 19900,
+                      "active": true,
+                      "description": "Lunch special",
+                      "category": "Meals",
+                      "price": 199
+                    }
+                  ]
+                }
+              }
+            }
           },
           "401": {
-            "description": "Unauthenticated"
+            "description": "Unauthenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": {
+                    "code": "UNAUTHORIZED",
+                    "message": "Unauthenticated",
+                    "request_id": "650e8400-e29b-41d4-a716-446655440000"
+                  }
+                }
+              }
+            }
           },
           "403": {
-            "description": "Forbidden"
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": {
+                    "code": "FORBIDDEN",
+                    "message": "Forbidden",
+                    "request_id": "650e8400-e29b-41d4-a716-446655440000"
+                  }
+                }
+              }
+            }
           }
         },
         "parameters": [
-          {"name":"manage","in":"query","schema":{"type":"integer","enum":[1]}},
+          {
+            "name": "manage",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "enum": [
+                1
+              ]
+            },
+            "example": 1
+          },
           {
             "name": "id",
             "in": "path",
@@ -1747,7 +2789,8 @@
             "schema": {
               "type": "string",
               "format": "uuid"
-            }
+            },
+            "example": "650e8400-e29b-41d4-a716-446655440000"
           }
         ]
       },
@@ -1759,14 +2802,55 @@
           }
         ],
         "responses": {
+          "201": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "example": {
+                  "id": "650e8400-e29b-41d4-a716-446655440000",
+                  "sku": "meal",
+                  "name": "Meal",
+                  "price_minor": 19900,
+                  "active": true,
+                  "description": "Lunch special",
+                  "category": "Meals"
+                }
+              }
+            }
+          },
           "401": {
-            "description": "Unauthenticated"
+            "description": "Unauthenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": {
+                    "code": "UNAUTHORIZED",
+                    "message": "Unauthenticated",
+                    "request_id": "650e8400-e29b-41d4-a716-446655440000"
+                  }
+                }
+              }
+            }
           },
           "403": {
-            "description": "Forbidden"
-          },
-          "201": {
-            "description": "Success"
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": {
+                    "code": "FORBIDDEN",
+                    "message": "Forbidden",
+                    "request_id": "650e8400-e29b-41d4-a716-446655440000"
+                  }
+                }
+              }
+            }
           }
         },
         "parameters": [
@@ -1777,7 +2861,8 @@
             "schema": {
               "type": "string",
               "format": "uuid"
-            }
+            },
+            "example": "650e8400-e29b-41d4-a716-446655440000"
           }
         ],
         "requestBody": {
@@ -1804,8 +2889,22 @@
                   },
                   "active": {
                     "type": "boolean"
+                  },
+                  "description": {
+                    "type": "string"
+                  },
+                  "category": {
+                    "type": "string"
                   }
                 }
+              },
+              "example": {
+                "sku": "meal",
+                "name": "Meal",
+                "price_minor": 19900,
+                "active": true,
+                "description": "Lunch special",
+                "category": "Meals"
               }
             }
           }
@@ -1822,13 +2921,48 @@
         ],
         "responses": {
           "200": {
-            "description": "Success"
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "example": {
+                  "refunds": []
+                }
+              }
+            }
           },
           "401": {
-            "description": "Unauthenticated"
+            "description": "Unauthenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": {
+                    "code": "UNAUTHORIZED",
+                    "message": "Unauthenticated",
+                    "request_id": "650e8400-e29b-41d4-a716-446655440000"
+                  }
+                }
+              }
+            }
           },
           "403": {
-            "description": "Forbidden"
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": {
+                    "code": "FORBIDDEN",
+                    "message": "Forbidden",
+                    "request_id": "650e8400-e29b-41d4-a716-446655440000"
+                  }
+                }
+              }
+            }
           }
         }
       }
@@ -1843,13 +2977,48 @@
         ],
         "responses": {
           "200": {
-            "description": "Success"
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "example": {
+                  "alerts": []
+                }
+              }
+            }
           },
           "401": {
-            "description": "Unauthenticated"
+            "description": "Unauthenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": {
+                    "code": "UNAUTHORIZED",
+                    "message": "Unauthenticated",
+                    "request_id": "650e8400-e29b-41d4-a716-446655440000"
+                  }
+                }
+              }
+            }
           },
           "403": {
-            "description": "Forbidden"
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": {
+                    "code": "FORBIDDEN",
+                    "message": "Forbidden",
+                    "request_id": "650e8400-e29b-41d4-a716-446655440000"
+                  }
+                }
+              }
+            }
           }
         }
       }
@@ -1864,13 +3033,46 @@
         ],
         "responses": {
           "200": {
-            "description": "Success"
+            "description": "Success",
+            "content": {
+              "text/plain": {
+                "example": "# HELP http_requests_total HTTP requests"
+              }
+            }
           },
           "401": {
-            "description": "Unauthenticated"
+            "description": "Unauthenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": {
+                    "code": "UNAUTHORIZED",
+                    "message": "Unauthenticated",
+                    "request_id": "650e8400-e29b-41d4-a716-446655440000"
+                  }
+                }
+              }
+            }
           },
           "403": {
-            "description": "Forbidden"
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": {
+                    "code": "FORBIDDEN",
+                    "message": "Forbidden",
+                    "request_id": "650e8400-e29b-41d4-a716-446655440000"
+                  }
+                }
+              }
+            }
           }
         }
       }
@@ -1885,10 +3087,51 @@
         ],
         "responses": {
           "200": {
-            "description": "Success"
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "example": {
+                  "alerts": "0",
+                  "refunds": "0",
+                  "reviews": "0",
+                  "zones": []
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": {
+                    "code": "UNAUTHORIZED",
+                    "message": "Unauthenticated",
+                    "request_id": "650e8400-e29b-41d4-a716-446655440000"
+                  }
+                }
+              }
+            }
           },
           "403": {
-            "description": "Admin required"
+            "description": "Admin required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": {
+                    "code": "FORBIDDEN",
+                    "message": "Admin required",
+                    "request_id": "650e8400-e29b-41d4-a716-446655440000"
+                  }
+                }
+              }
+            }
           }
         }
       }
@@ -1903,10 +3146,49 @@
         ],
         "responses": {
           "200": {
-            "description": "Success"
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "example": {
+                  "id": "650e8400-e29b-41d4-a716-446655440000",
+                  "status": "REFUNDED"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": {
+                    "code": "UNAUTHORIZED",
+                    "message": "Unauthenticated",
+                    "request_id": "650e8400-e29b-41d4-a716-446655440000"
+                  }
+                }
+              }
+            }
           },
           "403": {
-            "description": "Admin required"
+            "description": "Admin required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": {
+                    "code": "FORBIDDEN",
+                    "message": "Admin required",
+                    "request_id": "650e8400-e29b-41d4-a716-446655440000"
+                  }
+                }
+              }
+            }
           }
         },
         "parameters": [
@@ -1917,7 +3199,8 @@
               "type": "string",
               "format": "uuid"
             },
-            "in": "path"
+            "in": "path",
+            "example": "650e8400-e29b-41d4-a716-446655440000"
           }
         ],
         "requestBody": {
@@ -1933,6 +3216,344 @@
                   "reference": {
                     "type": "string",
                     "maxLength": 180
+                  }
+                }
+              },
+              "example": {
+                "reference": "receipt-id"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/orders/{id}/events": {
+      "get": {
+        "summary": "Authorized order timeline",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "example": "650e8400-e29b-41d4-a716-446655440000"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "example": {
+                  "events": [
+                    {
+                      "type": "PLACED",
+                      "created_at": "2026-01-01T10:00:00Z",
+                      "surge": null
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": {
+                    "code": "UNAUTHORIZED",
+                    "message": "Unauthenticated",
+                    "request_id": "650e8400-e29b-41d4-a716-446655440000"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/ops/delays": {
+      "get": {
+        "summary": "Delayed active orders for administrators",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "example": {
+                  "delays": []
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": {
+                    "code": "UNAUTHORIZED",
+                    "message": "Unauthenticated",
+                    "request_id": "650e8400-e29b-41d4-a716-446655440000"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/riders/{id}/offers/{offerId}/reject": {
+      "post": {
+        "summary": "Release a pending reservation and requeue the order",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "example": "650e8400-e29b-41d4-a716-446655440000"
+          },
+          {
+            "name": "offerId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "example": "650e8400-e29b-41d4-a716-446655440000"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "example": {
+                  "offer_id": "650e8400-e29b-41d4-a716-446655440000",
+                  "order_id": "650e8400-e29b-41d4-a716-446655440000",
+                  "rejected": true
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": {
+                    "code": "UNAUTHORIZED",
+                    "message": "Unauthenticated",
+                    "request_id": "650e8400-e29b-41d4-a716-446655440000"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              },
+              "example": {}
+            }
+          }
+        }
+      }
+    },
+    "/api/addresses": {
+      "get": {
+        "summary": "List your addresses",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "example": {
+                  "addresses": [
+                    {
+                      "id": "650e8400-e29b-41d4-a716-446655440000",
+                      "label": "Home",
+                      "address": "Market Road",
+                      "lat": 19.88,
+                      "lng": 75.34
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": {
+                    "code": "UNAUTHORIZED",
+                    "message": "Unauthenticated",
+                    "request_id": "650e8400-e29b-41d4-a716-446655440000"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "summary": "Save a delivery address",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [],
+        "responses": {
+          "201": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "example": {
+                  "id": "650e8400-e29b-41d4-a716-446655440000",
+                  "label": "Home",
+                  "address": "Market Road",
+                  "lat": 19.88,
+                  "lng": 75.34
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": {
+                    "code": "UNAUTHORIZED",
+                    "message": "Unauthenticated",
+                    "request_id": "650e8400-e29b-41d4-a716-446655440000"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "label": {
+                    "type": "string"
+                  },
+                  "address": {
+                    "type": "string"
+                  },
+                  "lat": {
+                    "type": "number"
+                  },
+                  "lng": {
+                    "type": "number"
+                  }
+                }
+              },
+              "example": {
+                "label": "Home",
+                "address": "Market Road",
+                "lat": 19.88,
+                "lng": 75.34
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/addresses/{id}": {
+      "delete": {
+        "summary": "Delete your address",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "example": "650e8400-e29b-41d4-a716-446655440000"
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Success"
+          },
+          "401": {
+            "description": "Unauthenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": {
+                    "code": "UNAUTHORIZED",
+                    "message": "Unauthenticated",
+                    "request_id": "650e8400-e29b-41d4-a716-446655440000"
                   }
                 }
               }

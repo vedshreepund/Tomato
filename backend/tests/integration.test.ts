@@ -127,3 +127,26 @@ test('unavailable rider retries produce durable alert, cancellation resolves it'
  await status(o,c,'CANCELLED');
  await waitFor(async()=>await openAlerts()<=before,8000,300);
 });
+
+test('address ownership, event privacy, rejection releases and requeues',{skip:!enabled,timeout:30000},async()=>{
+ const point={lat:11.12,lng:76.98};
+ const {customers:[c,other],restaurants:[r],riders}=await seed(2,1,2,1,point);
+ const address=await ok<{id:string}>('/api/addresses',{method:'POST',token:c.token,body:{...point,label:'Home',address:'Main Road'}});
+ assert.equal((await request('/api/addresses/'+address.id,{method:'DELETE',token:other.token})).status,404);
+ const order=await place(c,r,randomUUID(),point);
+ await pay(order);await status(order,r,'ACCEPTED');await status(order,r,'READY');
+ const first=await waitFor(async()=>{
+  for(const rider of riders){
+   const offer=(await offers(rider)).offers[0];if(offer)return {rider,offer};
+  }
+ });
+ const path='/api/riders/'+first.rider.id+'/offers/'+first.offer.offer_id+'/reject';
+ await ok(path,{token:first.rider.token,method:'POST',body:{}});
+ await assert.rejects(accept(first.rider,first.offer));
+ const next=riders.find(x=>x.id!==first.rider.id)!;
+ await accept(next,await waitFor(async()=>(await offers(next)).offers[0]));
+ const events='/api/orders/'+order.id+'/events';
+ assert.equal((await request(events,{token:other.token})).status,403);
+ assert.ok((await ok<{events:{type:string}[]}>(events,{token:c.token})).events.some(x=>x.type==='OFFER_REJECTED'));
+ await status(order,c,'CANCELLED');
+});

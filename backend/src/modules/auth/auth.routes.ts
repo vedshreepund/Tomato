@@ -6,15 +6,15 @@ import { auth,allow,fail,signToken } from '../../middleware/http.js';
 import type {Role} from '../../types.js';
 export const authRoutes=Router();
 const credentials=z.object({email:z.string().email().max(200).transform(v=>v.toLowerCase()),password:z.string().min(8).refine(p=>Buffer.byteLength(p,'utf8')<=72,'Password exceeds bcrypt byte limit')});
-const provision=credentials.extend({role:z.enum(['customer','restaurant','rider']),lat:z.number().min(-85.05112878).max(85.05112878).optional(),lng:z.number().min(-180).max(180).optional(),capacity:z.number().int().min(1).max(20).default(2)});
-type CreateInput=z.infer<typeof credentials>&{role:Role;lat?:number;lng?:number;capacity?:number};
+const provision=credentials.extend({name:z.string().trim().max(120).optional(),address:z.string().trim().max(500).optional(),role:z.enum(['customer','restaurant','rider']),lat:z.number().min(-85.05112878).max(85.05112878).optional(),lng:z.number().min(-180).max(180).optional(),capacity:z.number().int().min(1).max(20).default(2)});
+type CreateInput=z.infer<typeof credentials>&{role:Role;name?:string;address?:string;lat?:number;lng?:number;capacity?:number};
 async function create(data:CreateInput){
  const hash=await bcrypt.hash(data.password,12);
  return tx(async c=>{
   const {rows:[a]}=await c.query<{id:string;role:Role}>('INSERT INTO actors(role,email,password_hash) VALUES($1,$2,$3) RETURNING id,role',[data.role,data.email,hash]);
   if(a.role==='restaurant'){
    if(data.lat==null||data.lng==null)fail(400,'LOCATION_REQUIRED','Restaurant coordinates required');
-   await c.query('INSERT INTO restaurants(id,lat,lng) VALUES($1,$2,$3)',[a.id,data.lat,data.lng]);
+   await c.query('INSERT INTO restaurants(id,lat,lng,name,address) VALUES($1,$2,$3,$4,$5)',[a.id,data.lat,data.lng,data.name,data.address]);
   }
   if(a.role==='rider')await c.query('INSERT INTO riders(id,capacity) VALUES($1,$2)',[a.id,data.capacity??2]);
   return {...a,token:signToken(a.id,a.role)};

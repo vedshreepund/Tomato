@@ -23,6 +23,6 @@ export type JobKind='DISPATCH'|'EXPIRE';
 export type Queue='jobs'|'notification_jobs';
 export interface JobPayload{offer_id?:string;search_limit?:number;retry_count?:number}
 export interface JobRow{id:string;kind?:JobKind;order_id:string;payload:JobPayload;lease_token:string;attempts:number}
-export interface MenuRow{id:string;restaurant_id:string;sku:string;name:string;price_minor:string|number;active:boolean}
+export interface MenuRow{description?:string|null;category?:string|null;id:string;restaurant_id:string;sku:string;name:string;price_minor:string|number;active:boolean}
 export const terminal=(s:OrderStatus)=>s==='DELIVERED'||s==='CANCELLED';
 declare global { namespace Express {interface Request{actor:Actor;requestId:string}} }

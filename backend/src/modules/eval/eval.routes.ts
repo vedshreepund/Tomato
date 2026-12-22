@@ -22,7 +22,7 @@ evalRoutes.post('/actors',async(req,res)=>{
     if(role==='rider'){
      await c.query('INSERT INTO riders(id,capacity) VALUES($1,$2)',[a.id,d.rider_capacity]);out.riders.push({...actor,capacity:d.rider_capacity});
     }else if(role==='restaurant'){
-     await c.query('INSERT INTO restaurants(id,lat,lng) VALUES($1,$2,$3)',[a.id,d.near.lat,d.near.lng]);await seedMenu(c,a.id);out.restaurants.push(actor);
+     await c.query('INSERT INTO restaurants(id,lat,lng,name,address) VALUES($1,$2,$3,$4,$5)',[a.id,d.near.lat,d.near.lng,'Tomato Kitchen '+a.id.slice(0,6),'Market Road']);await seedMenu(c,a.id);out.restaurants.push(actor);
     }else out.customers.push(actor);
    }
   }

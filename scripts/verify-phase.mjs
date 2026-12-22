@@ -1,4 +1,4 @@
-﻿import {execFileSync,spawn} from 'node:child_process';
+import {execFileSync,spawn} from 'node:child_process';
 import {randomBytes} from 'node:crypto';
 import {setTimeout as sleep} from 'node:timers/promises';
 import {parseEnv} from 'node:util';
@@ -39,7 +39,11 @@ async function verify(sim){
   try{
    if(sim)await run('dist/scripts/simulator.js');
    else await run('--test','dist/backend/tests/*.test.js');
-  }finally{await run('dist/scripts/audit.js')}
+  }finally{
+   await run('dist/scripts/audit.js');
+   if(sim)console.log(docker('exec',pg,'psql','-U','postgres','-c',
+    "ANALYZE orders; EXPLAIN SELECT * FROM orders WHERE restaurant_id=(SELECT id FROM restaurants LIMIT 1) ORDER BY (status IN ('DELIVERED','CANCELLED')), created_at DESC,id LIMIT 51; EXPLAIN SELECT * FROM order_events WHERE order_id=(SELECT id FROM orders LIMIT 1) ORDER BY id; EXPLAIN SELECT * FROM zone_pressure;"));
+  }
  }finally{
   for(const id of containers.reverse())docker('stop','-t','1',id);
   docker('network','rm',network);

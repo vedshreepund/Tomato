@@ -1,4 +1,4 @@
-﻿import type {OrderStatus,PublicOrder,TrackingPayload} from '../backend/src/types.js';
+import type {OrderStatus,PublicOrder,TrackingPayload} from '../backend/src/types.js';
 const intents=['tracking','delay','cancel','refund','payment','other'] as const;
 type Intent=typeof intents[number];
 export type DelayReason='DISPATCH_RETRYING'|'PICKUP_OVERDUE'|'ORDER_CANCELLED'|'DELIVERED'|'PAYMENT_PENDING'|'RESTAURANT_ACCEPTANCE_PENDING'|'FOOD_PREPARATION'|'RIDER_ASSIGNMENT_PENDING'|'RIDER_LOCATION_STALE'|'AWAITING_PICKUP'|'IN_TRANSIT'|'UNKNOWN';
@@ -66,7 +66,7 @@ export async function answerSupport({question,tool,config}:{question:string;tool
  async function complete(options:object){
   const response=await fetch((config.baseUrl??'https://api.openai.com/v1').replace(/\/$/,'')+'/chat/completions',{
    method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+config.apiKey},signal,
-   body:JSON.stringify({model:config.model,messages,...options})
+   body:JSON.stringify({model:config.model,temperature:0,messages,...options})
   });
   if(!response.ok)throw new Error('http_'+response.status);
   const message=(await response.json()).choices?.[0]?.message;
@@ -93,7 +93,7 @@ export async function answerSupport({question,tool,config}:{question:string;tool
  let answer=lines.join(' '),source:'template'|'model'='template';
  if(called)try{
   const assistant=messages[2] as {tool_calls:{id:string}[]};
-  messages.push({role:'tool',tool_call_id:assistant.tool_calls[0].id,content:JSON.stringify({intent,sentences:lines})});
+  messages.push({role:'tool',tool_call_id:assistant.tool_calls[0].id,content:JSON.stringify({intent,sentences:lines,instruction:'Copy all sentences verbatim. Only reorder them. Preserve every word, pronoun and punctuation mark. No quotation marks.'})});
   const reply=(await complete({})).content.trim().replace(/\s+/g,' ');
   // Consume complete approved sentences. A substring match could accept negations or invented claims.
   let rest=reply;

@@ -107,3 +107,17 @@ export async function acceptOffer(riderId:string,offerId:string){
   return publicOrder(updated!);
  });
 }
+
+export async function rejectOffer(riderId:string,offerId:string){
+ return tx(async c=>{
+  const {rows:[order]}=await c.query(`SELECT o.id,o.status,o.assigned_rider_id FROM orders o JOIN offers f ON f.order_id=o.id
+   WHERE f.id=$1 AND f.rider_id=$2 FOR UPDATE OF o`,[offerId,riderId]);
+  if(!order)fail(404,'OFFER_NOT_FOUND','Offer not found');
+  const result=await c.query("UPDATE offers SET status='CANCELLED',resolved_at=clock_timestamp() WHERE id=$1 AND rider_id=$2 AND status='PENDING' AND expires_at>clock_timestamp()",[offerId,riderId]);
+  if(!result.rowCount)fail(409,'OFFER_EXPIRED','Offer no longer available');
+  await c.query('UPDATE riders SET reserved_load=reserved_load-1 WHERE id=$1',[riderId]);
+  await recordEvent(c,order.id,'OFFER_REJECTED',{rider_id:riderId});
+  if(order.status==='READY'&&!order.assigned_rider_id)await enqueue(c,'DISPATCH',order.id);
+  return {offer_id:offerId,order_id:order.id,rejected:true};
+ });
+}

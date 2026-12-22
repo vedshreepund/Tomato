@@ -5,7 +5,7 @@ import { auth,allow,owner,idParam,fail } from '../../middleware/http.js';
 import { pool } from '../../db/index.js';
 import { coords } from '../orders/order.service.js';
 import { writeLocation } from './location.service.js';
-import { acceptOffer } from '../dispatch/dispatch.service.js';
+import { acceptOffer,rejectOffer } from '../dispatch/dispatch.service.js';
 import { riderRoute } from './route.service.js';
 export const riderRoutes=Router();
 riderRoutes.use(auth,allow('rider','admin'));
@@ -25,8 +25,11 @@ riderRoutes.post('/:id/location',rateLimit('location',240,60,'actor'),async(req,
 });
 riderRoutes.get('/:id/offers',async(req,res)=>{
  const id=idParam(req);owner(req.actor,id);
- const {rows}=await pool.query("SELECT id AS offer_id,order_id FROM offers WHERE rider_id=$1 AND status='PENDING' AND expires_at>clock_timestamp() ORDER BY created_at",[id]);
+ const {rows}=await pool.query("SELECT id AS offer_id,order_id,expires_at FROM offers WHERE rider_id=$1 AND status='PENDING' AND expires_at>clock_timestamp() ORDER BY created_at",[id]);
  res.json({offers:rows});
+});
+ riderRoutes.post('/:id/offers/:offerId/reject',async(req,res)=>{
+ const id=idParam(req);owner(req.actor,id);res.json(await rejectOffer(id,idParam(req,'offerId')));
 });
 riderRoutes.post('/:id/offers/:offerId/accept',async(req,res)=>{
  const id=idParam(req);owner(req.actor,id);res.json(await acceptOffer(id,idParam(req,'offerId')));
