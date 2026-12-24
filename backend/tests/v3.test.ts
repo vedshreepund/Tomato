@@ -20,11 +20,14 @@ test('pickup age is evidence only for an online assigned rider',()=>{
 const skip=process.env.RUN_INTEGRATION!=='1';
 test('old GPS cannot overwrite a newer sample',{skip},async()=>{
  const r=(await seed(1,1,1,1,{lat:11,lng:77})).riders[0];
- await sleep(50);
- const timestamp=Date.now();
+ const {timestamp:serverTime}=await ping(r,{lat:11,lng:77}) as {timestamp:number};
+ const timestamp=serverTime+6000;
  const send=(ts:number)=>request('/api/riders/'+r.id+'/location',{method:'POST',token:r.token,body:{lat:11,lng:77,timestamp:ts}});
  assert.equal((await send(timestamp)).status,200);
  assert.equal((await send(timestamp-1)).status,409);
+ assert.equal((await send(timestamp)).status,409);
+ assert.equal((await send(serverTime+60000)).status,409);
+ assert.equal((await send(timestamp+1)).status,200);
 });
 test('parallel payment retries apply once',{skip},async()=>{
  const a=await seed(0),o=await place(a.customers[0],a.restaurants[0]);

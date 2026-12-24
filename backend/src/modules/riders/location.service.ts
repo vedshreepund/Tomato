@@ -8,7 +8,8 @@ local previous=redis.call('ZSCORE',KEYS[2],ARGV[1])
 local t=redis.call('TIME')
 local now=tonumber(t[1])*1000+math.floor(tonumber(t[2])/1000)
 local sample=tonumber(ARGV[4]) or now
-if sample<now-tonumber(ARGV[6]) or sample>now+5000 then return 0 end
+-- Allow modest device clock skew. Only Redis time drives online status.
+if sample<now-tonumber(ARGV[6]) or sample>now+15000 then return 0 end
 local old=redis.call('HGET',KEYS[3],ARGV[1])
 if old and ARGV[4]~='' and sample<=(cjson.decode(old).sample or tonumber(previous)) then return 0 end
 local data=cjson.decode(ARGV[5])

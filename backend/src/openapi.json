@@ -1191,7 +1191,7 @@
             }
           }
         },
-        "description": "Optional timestamp in Unix milliseconds. Stale or superseded samples return 409."
+        "description": "Optional timestamp in Unix milliseconds. Samples more than 15 seconds ahead of server time, stale samples and superseded samples return 409. Online status uses server time."
       }
     },
     "/api/riders/{id}/offers": {

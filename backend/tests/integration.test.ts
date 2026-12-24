@@ -65,7 +65,8 @@ test('SSE is compact, refreshes and terminates with no rider coordinates',{skip:
  const a=await seed(1,1,1,2,pos),r=a.riders[0],c=a.customers[0],restaurant=a.restaurants[0];
  const o=await place(c,restaurant,randomUUID(),pos),ctl=new AbortController();
  try{
-  const res=await fetch(base+'/api/orders/'+o.id+'/track',{headers:{Authorization:'Bearer '+c.token},signal:ctl.signal});
+  const signal=AbortSignal.any([ctl.signal,AbortSignal.timeout(28000)]);
+  const res=await fetch(base+'/api/orders/'+o.id+'/track',{headers:{Authorization:'Bearer '+c.token},signal});
   assert.equal(res.status,200);assert.match(res.headers.get('content-type')??'',/text\/event-stream/);assert.ok(res.body);
   const reader=res.body.getReader(),decoder=new TextDecoder();let buf='';
   async function nextMatching(predicate:(x:TrackEvent)=>boolean):Promise<TrackEvent>{
@@ -80,7 +81,9 @@ test('SSE is compact, refreshes and terminates with no rider coordinates',{skip:
   const f=await waitFor(async()=>(await offers(r)).offers.find(x=>x.order_id===o.id));await accept(r,f);
   const assigned=await nextMatching(x=>x.rider_id===r.id);assert.ok((assigned.eta_seconds??0)>0);
   await Promise.all([ping(r,{lat:pos.lat+.001,lng:pos.lng+.001}),ping(r,{lat:pos.lat+.002,lng:pos.lng+.002})]);
-  const event=await nextMatching(x=>x.rider_location?.lat===pos.lat+.001||x.rider_location?.lat===pos.lat+.002);assert.ok(Number.isFinite(event.eta_seconds));
+  const event=await nextMatching(({rider_location:point})=>!!point&&[.001,.002].some(delta=>
+   Math.abs(point.lat-(pos.lat+delta))<1e-8&&Math.abs(point.lng-(pos.lng+delta))<1e-8));
+  assert.ok(Number.isFinite(event.eta_seconds));
   const ai=await ok<SupportResponse>('/api/support/ask',{method:'POST',token:c.token,body:{order_id:o.id,question:'Why is it late?'}});
   assert.equal(ai.status,'READY');assert.equal(ai.delay_reason,'AWAITING_PICKUP');
   await status(o,r,'PICKED_UP');await status(o,r,'DELIVERED');
