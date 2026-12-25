@@ -1,0 +1,95 @@
+{
+  "12": [
+    "PICKED_UP",
+    true,
+    0,
+    "RIDER_LOCATION_STALE"
+  ],
+  "22": [
+    "PICKED_UP",
+    true,
+    0,
+    "RIDER_LOCATION_STALE"
+  ],
+  "time": "2026-12-25T08:22:49.522Z",
+  "base": "https://3-110-155-2.sslip.io",
+  "s": {
+    "type": "text/event-stream; charset=utf-8",
+    "events": [
+      [
+        1798186978657,
+        "PICKED_UP",
+        true,
+        -16.32,
+        95
+      ],
+      [
+        1798186978667,
+        "PICKED_UP",
+        true,
+        -16.32,
+        95
+      ],
+      [
+        1798186978747,
+        "PICKED_UP",
+        true,
+        -16.32,
+        95
+      ],
+      [
+        1798186995646,
+        "PICKED_UP",
+        true,
+        -16.32,
+        95
+      ],
+      [
+        1798187025502,
+        "PICKED_UP",
+        true,
+        -16.32,
+        95
+      ],
+      [
+        1798187038728,
+        "PICKED_UP",
+        true,
+        null,
+        95
+      ],
+      [
+        1798187055419,
+        "PICKED_UP",
+        true,
+        null,
+        95
+      ],
+      [
+        1798187085532,
+        "PICKED_UP",
+        true,
+        null,
+        95
+      ],
+      [
+        1798187109544,
+        "PICKED_UP",
+        true,
+        -16.32,
+        95
+      ],
+      [
+        1798187110429,
+        "DELIVERED",
+        true,
+        null,
+        0
+      ]
+    ],
+    "beats": 9,
+    "done": {},
+    "ended": true
+  },
+  "last": 1798186972299
+}

@@ -1,0 +1,36 @@
+{
+  "time": "2026-12-25T08:22:49.310Z",
+  "base": "https://3-110-155-2.sslip.io",
+  "counts": {
+    "400": 55,
+    "429": 2
+  },
+  "other": 400,
+  "surge": [
+    41995,
+    0,
+    [
+      [
+        "PLACED",
+        null
+      ],
+      [
+        "PAYMENT_SUCCEEDED",
+        null
+      ],
+      [
+        "ACCEPTED",
+        null
+      ],
+      [
+        "READY",
+        null
+      ],
+      [
+        "OFFER_CREATED",
+        true
+      ]
+    ]
+  ],
+  "recovery": 400
+}

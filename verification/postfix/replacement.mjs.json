@@ -1,0 +1,11 @@
+{
+  "time": "2026-12-25T08:24:06.883Z",
+  "base": "https://3-110-155-2.sslip.io",
+  "ms": 99384,
+  "late": [
+    409,
+    "RIDER_OFFLINE",
+    105
+  ],
+  "done": true
+}

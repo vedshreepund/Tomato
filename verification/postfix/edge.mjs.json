@@ -1,0 +1,46 @@
+{
+  "time": "2026-12-25T08:22:49.722Z",
+  "base": "https://3-110-155-2.sslip.io",
+  "spareNearest": true,
+  "spareFar": false,
+  "acceptRace": [
+    200,
+    "READY",
+    133
+  ],
+  "cancelRace": [
+    200,
+    "CANCELLED",
+    878
+  ],
+  "after": "CANCELLED",
+  "paymentRace": [
+    200,
+    null,
+    224
+  ],
+  "cancelPayment": [
+    200,
+    "CANCELLED",
+    257
+  ],
+  "refund": "REQUIRED",
+  "reuse": [
+    409,
+    "PAYMENT_EVENT_CONFLICT",
+    143
+  ],
+  "reuseState": "PENDING",
+  "extra": [
+    200,
+    null,
+    193
+  ],
+  "extraRefund": true,
+  "extraRepeat": [
+    200,
+    true,
+    94
+  ],
+  "incompatibleFar": true
+}

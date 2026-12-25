@@ -1,0 +1,54 @@
+{
+  "time": "2026-12-25T08:23:02.197Z",
+  "base": "https://3-110-155-2.sslip.io",
+  "home": {
+    "errors": 0,
+    "failed": 0,
+    "http": [],
+    "overflow": false
+  },
+  "mobile": {
+    "errors": 0,
+    "failed": 0,
+    "http": [],
+    "overflow": false
+  },
+  "swagger": {
+    "errors": 1,
+    "failed": 0,
+    "http": [],
+    "overflow": false,
+    "operations": 34
+  },
+  "demo": {
+    "errors": 0,
+    "failed": 0,
+    "http": [],
+    "overflow": false
+  },
+  "ops": {
+    "errors": 0,
+    "failed": 0,
+    "http": [],
+    "overflow": false
+  },
+  "customer": {
+    "errors": 0,
+    "failed": 0,
+    "http": [],
+    "overflow": false
+  },
+  "restaurant": {
+    "errors": 0,
+    "failed": 0,
+    "http": [],
+    "overflow": false
+  },
+  "rider": {
+    "errors": 0,
+    "failed": 0,
+    "http": [],
+    "overflow": false
+  },
+  "final": "DELIVERED"
+}

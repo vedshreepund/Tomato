@@ -1,0 +1,21 @@
+{
+  "origin": "https://3-110-155-2.sslip.io",
+  "at": "2026-12-24T16:01:57.575Z",
+  "result": {
+    "orders_requested": 300,
+    "orders_created": 300,
+    "assigned": 300,
+    "delivered": 300,
+    "riders": 100,
+    "max_observed_rider_load": 2,
+    "assignment_ms": {
+      "p50": 535,
+      "p95": 958,
+      "p99": 1767
+    },
+    "ping_failures": 0,
+    "errors": 0,
+    "error_examples": [],
+    "duration_seconds": 126
+  }
+}

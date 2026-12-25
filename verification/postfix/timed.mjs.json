@@ -1,0 +1,413 @@
+{
+  "time": "2026-12-25T08:22:49.629Z",
+  "base": "https://3-110-155-2.sslip.io",
+  "actors": [
+    2,
+    2,
+    2,
+    true,
+    true
+  ],
+  "register": [
+    201,
+    null,
+    836
+  ],
+  "registrationFields": [
+    "id",
+    "role",
+    "token"
+  ],
+  "login": [
+    200,
+    null,
+    491
+  ],
+  "invalid": [
+    401,
+    "BAD_CREDENTIALS",
+    534
+  ],
+  "missing": [
+    401,
+    "UNAUTHENTICATED",
+    223
+  ],
+  "malformed": [
+    401,
+    "UNAUTHENTICATED",
+    174
+  ],
+  "badSignature": [
+    401,
+    "UNAUTHENTICATED",
+    128
+  ],
+  "delays": [
+    403,
+    "FORBIDDEN",
+    2012
+  ],
+  "summary": [
+    403,
+    "FORBIDDEN",
+    61
+  ],
+  "refunds": [
+    403,
+    "FORBIDDEN",
+    90
+  ],
+  "dispatch-alerts": [
+    403,
+    "FORBIDDEN",
+    81
+  ],
+  "wrongGPS": [
+    403,
+    "FORBIDDEN",
+    74
+  ],
+  "uuid": [
+    400,
+    "VALIDATION_ERROR",
+    61
+  ],
+  "pagination": [
+    400,
+    "VALIDATION_ERROR",
+    86
+  ],
+  "missingKey": [
+    400,
+    "IDEMPOTENCY_KEY_REQUIRED",
+    63
+  ],
+  "empty": [
+    400,
+    "IDEMPOTENCY_KEY_REQUIRED",
+    61
+  ],
+  "long": [
+    400,
+    "IDEMPOTENCY_KEY_REQUIRED",
+    91
+  ],
+  "badJSON": [
+    400,
+    "INVALID_JSON",
+    88
+  ],
+  "large": [
+    413,
+    "PAYLOAD_TOO_LARGE",
+    582
+  ],
+  "fields": [
+    400,
+    "VALIDATION_ERROR",
+    81
+  ],
+  "wrongRole": [
+    403,
+    "FORBIDDEN",
+    208
+  ],
+  "number0": [
+    400,
+    "VALIDATION_ERROR",
+    201
+  ],
+  "number-1": [
+    400,
+    "VALIDATION_ERROR",
+    185
+  ],
+  "number21": [
+    400,
+    "VALIDATION_ERROR",
+    230
+  ],
+  "string1": [
+    400,
+    "VALIDATION_ERROR",
+    225
+  ],
+  "race": [
+    [
+      201,
+      200,
+      200,
+      200,
+      200,
+      200,
+      200,
+      200,
+      200,
+      200
+    ],
+    1,
+    "PLACED",
+    199
+  ],
+  "repeat": [
+    200,
+    "PLACED",
+    86
+  ],
+  "conflict": [
+    409,
+    "IDEMPOTENCY_CONFLICT",
+    84
+  ],
+  "scoped": [
+    201,
+    "PLACED",
+    136
+  ],
+  "distinct": true,
+  "foreign": [
+    403,
+    "FORBIDDEN",
+    96
+  ],
+  "foreignStream": [
+    403,
+    "FORBIDDEN",
+    157
+  ],
+  "foreignAI": [
+    403,
+    "FORBIDDEN",
+    157
+  ],
+  "placed ACCEPTED owner": [
+    409,
+    "PAYMENT_REQUIRED",
+    148
+  ],
+  "placed READY owner": [
+    409,
+    "ILLEGAL_TRANSITION",
+    100
+  ],
+  "placed BAD owner": [
+    400,
+    "VALIDATION_ERROR",
+    217
+  ],
+  "placed PICKED_UP owner": [
+    403,
+    "FORBIDDEN",
+    225
+  ],
+  "placed DELIVERED owner": [
+    403,
+    "FORBIDDEN",
+    332
+  ],
+  "placed ACCEPTED other": [
+    403,
+    "FORBIDDEN",
+    262
+  ],
+  "placed ACCEPTED foreign": [
+    403,
+    "FORBIDDEN",
+    205
+  ],
+  "missingSig": [
+    401,
+    "INVALID_SIGNATURE",
+    173
+  ],
+  "badHex": [
+    401,
+    "INVALID_SIGNATURE",
+    74
+  ],
+  "tamper": [
+    401,
+    "INVALID_SIGNATURE",
+    239
+  ],
+  "wrong": [
+    401,
+    "INVALID_SIGNATURE",
+    230
+  ],
+  "old": [
+    401,
+    "STALE_SIGNATURE",
+    181
+  ],
+  "future": [
+    401,
+    "STALE_SIGNATURE",
+    136
+  ],
+  "negative": [
+    400,
+    "VALIDATION_ERROR",
+    107
+  ],
+  "before": "PENDING",
+  "pay3": [
+    200,
+    null,
+    100
+  ],
+  "pay2": [
+    200,
+    true,
+    101
+  ],
+  "pay1": [
+    200,
+    true,
+    107
+  ],
+  "replay": [
+    200,
+    true,
+    103
+  ],
+  "repeatAccepted": [
+    200,
+    "ACCEPTED",
+    106
+  ],
+  "jump": [
+    403,
+    "FORBIDDEN",
+    158
+  ],
+  "postChange": [
+    200,
+    true,
+    249
+  ],
+  "late": [
+    200,
+    null,
+    312
+  ],
+  "lateRefund": true,
+  "lateReplay": [
+    200,
+    true,
+    330
+  ],
+  "reactivate": [
+    409,
+    "ILLEGAL_TRANSITION",
+    240
+  ],
+  "current": [
+    200,
+    null,
+    248
+  ],
+  "small": [
+    200,
+    null,
+    444
+  ],
+  "dup": [
+    409,
+    "STALE_LOCATION",
+    151
+  ],
+  "older": [
+    409,
+    "STALE_LOCATION",
+    110
+  ],
+  "tooFuture": [
+    409,
+    "STALE_LOCATION",
+    105
+  ],
+  "stale": [
+    409,
+    "STALE_LOCATION",
+    291
+  ],
+  "invalidTime": [
+    400,
+    "VALIDATION_ERROR",
+    258
+  ],
+  "latitude": [
+    400,
+    "VALIDATION_ERROR",
+    311
+  ],
+  "longitude": [
+    400,
+    "VALIDATION_ERROR",
+    332
+  ],
+  "last": "2026-12-25T08:23:10.282Z",
+  "first": [
+    "2026-12-25T08:23:33.969Z",
+    true
+  ],
+  "wrongOffer": [
+    403,
+    "FORBIDDEN",
+    220
+  ],
+  "unassignedPickup": [
+    403,
+    "FORBIDDEN",
+    439
+  ],
+  "expired": [
+    409,
+    "OFFER_EXPIRED",
+    666
+  ],
+  "secondOffer": [
+    "2026-12-25T08:23:43.574Z",
+    "2026-12-25T08:24:03.992Z"
+  ],
+  "accept0": [
+    200,
+    "READY",
+    105
+  ],
+  "accept1": [
+    200,
+    "READY",
+    321
+  ],
+  "accept2": [
+    404,
+    "OFFER_NOT_FOUND",
+    659
+  ],
+  "wrongPickup": [
+    403,
+    "FORBIDDEN",
+    77
+  ],
+  "readyJump": [
+    409,
+    "ILLEGAL_TRANSITION",
+    81
+  ],
+  "back": [
+    409,
+    "ILLEGAL_TRANSITION",
+    77
+  ],
+  "restart": [
+    409,
+    "ILLEGAL_TRANSITION",
+    82
+  ],
+  "staleOffers": 0,
+  "checked": "2026-12-25T08:24:15.456Z",
+  "resumed": "2026-12-25T08:24:15.566Z"
+}

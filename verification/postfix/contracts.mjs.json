@@ -1,0 +1,48 @@
+{
+  "time": "2026-12-25T08:25:36.271Z",
+  "base": "https://3-110-155-2.sslip.io",
+  "[{\"sku\":\"meal\"}]": [
+    201,
+    "PLACED",
+    230
+  ],
+  "[{\"quantity\":1}]": [
+    400,
+    "MENU_ITEM_REQUIRED",
+    82
+  ],
+  "timestampISO": [
+    400,
+    "VALIDATION_ERROR",
+    81
+  ],
+  "answers": [
+    [
+      "model",
+      "PLACED",
+      "Estimated time remaining is 19 minutes. Your order has been placed. Payment confirmation is pending.",
+      "get_order_context",
+      true
+    ],
+    [
+      "model",
+      "PLACED",
+      "Your order has been placed. Payment confirmation is pending. Estimated time remaining is 19 minutes.",
+      "get_order_context",
+      true
+    ],
+    [
+      "template",
+      "PLACED",
+      "I can explain order tracking, delays, cancellation, payment and refunds. Your order has been placed. Payment confirmation is pending. Estimated time remaining is 19 minutes.",
+      "get_order_context",
+      true
+    ]
+  ],
+  "metrics": [
+    "tomato_support_model_total 9",
+    "tomato_support_template_total 14",
+    "tomato_support_throttled_total 2",
+    "tomato_support_cooldown_total 11"
+  ]
+}
