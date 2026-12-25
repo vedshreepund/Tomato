@@ -14,6 +14,7 @@ WORKDIR /app
 COPY package*.json ./
 RUN npm ci --omit=dev
 COPY --from=build /app/dist ./dist
+RUN chmod -R a+rX /app/dist
 USER node
 EXPOSE 3000
 CMD ["node","dist/backend/src/server.js"]
