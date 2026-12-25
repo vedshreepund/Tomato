@@ -98,6 +98,16 @@
               "REQUIRED",
               "REFUNDED"
             ]
+          },
+          "ready_at": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "assigned_at": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
           }
         }
       },
@@ -377,13 +387,19 @@
                 "type": "object",
                 "properties": {
                   "riders": {
-                    "type": "integer"
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 500
                   },
                   "restaurants": {
-                    "type": "integer"
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 500
                   },
                   "customers": {
-                    "type": "integer"
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 500
                   },
                   "near": {
                     "type": "object",
@@ -406,7 +422,9 @@
                   },
                   "rider_capacity": {
                     "type": "integer",
-                    "default": 2
+                    "default": 2,
+                    "minimum": 1,
+                    "maximum": 20
                   }
                 },
                 "required": [
@@ -528,7 +546,9 @@
             "name": "Idempotency-Key",
             "required": true,
             "schema": {
-              "type": "string"
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
             },
             "example": "checkout-1"
           }
@@ -706,9 +726,6 @@
                     "maxItems": 20,
                     "items": {
                       "type": "object",
-                      "required": [
-                        "quantity"
-                      ],
                       "properties": {
                         "menu_item_id": {
                           "type": "string",
@@ -720,9 +737,49 @@
                         "quantity": {
                           "type": "integer",
                           "minimum": 1,
-                          "maximum": 20
+                          "maximum": 20,
+                          "default": 1
+                        },
+                        "item_id": {
+                          "type": "string",
+                          "maxLength": 120
+                        },
+                        "id": {
+                          "type": "string",
+                          "maxLength": 120
+                        },
+                        "name": {
+                          "type": "string",
+                          "maxLength": 120
                         }
-                      }
+                      },
+                      "anyOf": [
+                        {
+                          "required": [
+                            "menu_item_id"
+                          ]
+                        },
+                        {
+                          "required": [
+                            "sku"
+                          ]
+                        },
+                        {
+                          "required": [
+                            "item_id"
+                          ]
+                        },
+                        {
+                          "required": [
+                            "id"
+                          ]
+                        },
+                        {
+                          "required": [
+                            "name"
+                          ]
+                        }
+                      ]
                     }
                   },
                   "delivery": {
@@ -733,10 +790,14 @@
                     ],
                     "properties": {
                       "lat": {
-                        "type": "number"
+                        "type": "number",
+                        "minimum": -85.05112878,
+                        "maximum": 85.05112878
                       },
                       "lng": {
-                        "type": "number"
+                        "type": "number",
+                        "minimum": -180,
+                        "maximum": 180
                       }
                     }
                   }
@@ -758,7 +819,7 @@
             }
           }
         },
-        "description": "Customer only. Price comes from the restaurant menu in integer minor units; client price/total are ignored. Same key and same normalized item/quantity/delivery request returns original order even after a menu price change. Idempotency-Key is required (1?128 characters). Reuse only for the same order. Conflicts return 409."
+        "description": "Customer only. Price comes from the restaurant menu in integer minor units; client price/total are ignored. Same key and same normalized item/quantity/delivery request returns original order even after a menu price change. Idempotency-Key is required (1 to 128 characters). Reuse only for the same order. Conflicts return 409."
       }
     },
     "/api/orders/{id}": {
@@ -1181,6 +1242,11 @@
                     "type": "number",
                     "minimum": -180,
                     "maximum": 180
+                  },
+                  "timestamp": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "description": "Unix milliseconds of the device sample"
                   }
                 }
               },
@@ -2528,7 +2594,19 @@
       "get": {
         "summary": "Ready",
         "security": [],
-        "parameters": [],
+        "parameters": [
+          {
+            "in": "query",
+            "name": "workers",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "1"
+              ]
+            },
+            "description": "Require recent dispatch, expiry and notification worker polls."
+          }
+        ],
         "responses": {
           "200": {
             "description": "Success",

@@ -8,7 +8,7 @@ import { terminal,type OrderRow,type TrackingPayload } from '../../types.js';
 import { log,errorMessage } from '../../observability/log.js';
 import {fail} from '../../middleware/http.js';
 type Client={actor:Request["actor"];res:Response;closed:boolean;group?:Group;cleanup:()=>void};
-type Group={id:string;clients:Set<Client>;rider:string|null;dirty:boolean;refreshing:boolean;closed:boolean};
+type Group={expiry?:NodeJS.Timeout;id:string;clients:Set<Client>;rider:string|null;dirty:boolean;refreshing:boolean;closed:boolean};
 const groups=new Map<string,Group>();
 const channelUsers=new Map<string,Set<Group>>();
 const subscribed=new Set<string>();
@@ -48,7 +48,15 @@ function setRider(group:Group,rider:string|null){
  if(group.rider)removeChannel(group,'rider:'+group.rider);
  group.rider=rider;if(rider)addChannel(group,'rider:'+rider);
 }
+function scheduleExpiry(g:Group,payload:TrackingPayload){
+ clearTimeout(g.expiry);
+ if(!payload.rider_location||g.closed)return;
+ const deadline=payload.rider_location.timestamp+env.RIDER_OFFLINE_SECONDS*1000;
+ g.expiry=setTimeout(()=>requestRefresh(g),Math.max(1,deadline-Date.now()));
+ g.expiry.unref();
+}
 function removeGroup(g:Group){
+ clearTimeout(g.expiry);
  if(g.closed)return;g.closed=true;groups.delete(g.id);
  removeChannel(g,'order:'+g.id);setRider(g,null);
 }
@@ -103,6 +111,7 @@ function requestRefresh(g:Group){
     setRider(g,terminal(order.status)?null:order.assigned_rider_id);
     const payload=await payloadFor(order);
     if(g.closed)break;
+    scheduleExpiry(g,payload);
     // Recheck status for every rider notification via this grouped DB read, not a stale cached assignment.
     for(const c of [...g.clients])send(c,payload);
     if(terminal(payload.status)){finishGroup(g);break;}
@@ -158,5 +167,6 @@ export async function openTracking(req:Request,res:Response,orderId:string){
  client.group=group;group.clients.add(client);
  setRider(group,order.assigned_rider_id);
  send(client,initial);
+ scheduleExpiry(group,initial);
  requestRefresh(group);
 }

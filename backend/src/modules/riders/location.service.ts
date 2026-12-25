@@ -57,7 +57,15 @@ export async function isOnline(id:string){
  const t=await redisOp(()=>redis.zScore(SEEN,id));
  return t!==null&&t>cutoff();
 }
-export interface Candidate{surge?:boolean;batchOrder?:string;id:string;distance_km:number}
+export interface Candidate{surge?:boolean;batchOrder?:string;batchStatus?:string;id:string;distance_km:number}
+export async function batchOrigins(ids:string[]){
+ if(!ids.length)return [];
+ const values=await redisOp(()=>redis.hmGet(LOC,ids));
+ return values.map(value=>{
+  const point:Location|null=value?JSON.parse(value):null;
+  return point&&point.timestamp>cutoff()?point:null;
+ });
+}
 export async function nearestOnline(lat:number,lng:number,radius=env.DISPATCH_RADIUS_KM,limit=500):Promise<Candidate[]>{
  // Atomically remove stale members so they cannot consume GEOSEARCH's candidate limit.
  await pruneStale(500,10);

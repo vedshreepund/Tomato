@@ -6,7 +6,7 @@ export interface Actors{riders:ClientRider[];restaurants:ClientActor[];customers
 export interface ClientOffer{offer_id:string;order_id:string}
 export interface MenuItem{id:string;sku:string;name:string;price:number;price_minor:number}
 export interface SupportResponse{answer:string;status:OrderStatus;delay_reason:string;eta_seconds:number|null;grounded:boolean}
-export type ClientOrder=Pick<PublicOrder,'id'|'status'|'total'|'payment_status'|'refund_status'|'rider_id'|'items'>;
+export type ClientOrder=Pick<PublicOrder,'id'|'status'|'total'|'payment_status'|'refund_status'|'rider_id'|'items'>&{ready_at?:string|null;assigned_at?:string|null};
 export type TrackEvent=Pick<TrackingPayload,'id'|'status'|'rider_id'|'rider_location'|'rider_online'|'eta_seconds'>;
 export const base=process.env.API_BASE??'http://localhost:3000';
 export const near={lat:26.2183,lng:78.1828};

@@ -289,3 +289,9 @@ console.log('Synthetic lifecycle smoke passed, order:',o.id);
 
 For complete race, expiry, SSE, privacy and load coverage use the actual integration suites and simulator, not only this smoke script. No successful result is claimed until run.
 
+
+### Operational fields
+
+Order responses include nullable ready_at and assigned_at timestamps from the database clock. Use their difference for assignment latency. A tracking group schedules a fresh read when its last GPS sample reaches the offline cutoff. The periodic reconciliation loop remains a fallback for missed notifications.
+
+GET /ready?workers=1 includes recent queue polling in the readiness decision. The provider client honors HTTP 429 Retry-After with a process-local cooldown bounded between one second and five minutes, defaulting to 30 seconds. Each fallback loads authorized facts again. Inspect tomato_support_model_total, tomato_support_template_total, tomato_support_throttled_total and tomato_support_cooldown_total in metrics.

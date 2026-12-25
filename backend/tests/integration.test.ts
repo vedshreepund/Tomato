@@ -164,3 +164,24 @@ test('evaluation payment is customer scoped and cannot double charge',{skip:!ena
  const saved=await ok<ClientOrder>('/api/orders/'+order.id,{token:c.token});
  assert.equal(saved.payment_status,'PAID');assert.equal(saved.refund_status,'NONE');
 });
+
+test('nearest rider with a pending pickup takes a compatible second reservation only',{skip:!enabled,timeout:45000},async()=>{
+ const pos={lat:14.31,lng:79.52};
+ const {customers:[c],restaurants:[k],riders:[near,far]}=await seed(2,1,1,2,pos);
+ await ping(far,{...pos,lat:pos.lat+.012});
+ const make=async(offset:number)=>{
+  const o=await place(c,k,randomUUID(),{...pos,lng:pos.lng+offset});
+  await pay(o);await status(o,k,'ACCEPTED');await status(o,k,'READY');
+  return o;
+ };
+ const first=await make(.1);
+ await waitFor(async()=>(await offers(near)).offers.find(f=>f.order_id===first.id));
+ const opposite=await make(-.1);
+ await waitFor(async()=>(await offers(far)).offers.find(f=>f.order_id===opposite.id));
+ const second=await make(.1);
+ const offer=await waitFor(async()=>(await offers(near)).offers.find(f=>f.order_id===second.id));
+ assert.equal((await offers(near)).offers.length,2);
+ assert.equal((await accept(near,offer)).rider_id,near.id);
+ for(const o of [first,second,opposite])await status(o,c,'CANCELLED');
+ assert.equal((await offers(near)).offers.length,0);
+});

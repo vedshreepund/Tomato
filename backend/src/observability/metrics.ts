@@ -1,3 +1,4 @@
+import {supportCounts} from '../../../ai/support.js';
 import type {Request,Response,NextFunction} from 'express';
 import { pool,bounded } from '../db/index.js';
 import { env } from '../config/env.js';
@@ -22,6 +23,7 @@ export function requestMetrics(req:Request,res:Response,next:NextFunction){
 }
 export async function prometheusMetrics(){
  const lines=['# TYPE tomato_http_requests_total counter','# TYPE tomato_http_request_duration_seconds histogram'];
+ for(const [kind,count] of Object.entries(supportCounts))lines.push('tomato_support_'+kind+'_total '+count);
  for(const [labels,v] of counters){bounds.forEach((b,i)=>lines.push(`tomato_http_request_duration_seconds_bucket{${labels},le="${b===Infinity?'+Inf':b}"} ${v.buckets[i]}`));lines.push(`tomato_http_request_duration_seconds_count{${labels}} ${v.count}`,`tomato_http_requests_total{${labels}} ${v.count}`,`tomato_http_request_duration_seconds_sum{${labels}} ${v.seconds}`);}
  lines.push('# TYPE tomato_sse_clients gauge','tomato_sse_clients '+trackingClientCount(),'tomato_sse_orders '+trackingGroupCount(),'tomato_redis_subscriptions '+trackingChannelCount());
  try{

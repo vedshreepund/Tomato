@@ -7,6 +7,7 @@ services:
       POSTGRES_PASSWORD: ${DB_PASSWORD:?required}
       POSTGRES_DB: tomato
     volumes: [dbdata:/var/lib/postgresql/data]
+    logging: {options: {max-size: "10m", max-file: "3"}}
     restart: unless-stopped
     healthcheck:
       test: ["CMD","pg_isready","-U","tomato"]
@@ -17,6 +18,7 @@ services:
     image: redis:7-alpine
     command: redis-server --appendonly yes --maxmemory 160mb --maxmemory-policy noeviction
     volumes: [cachedata:/data]
+    logging: {options: {max-size: "10m", max-file: "3"}}
     restart: unless-stopped
     healthcheck:
       test: ["CMD","redis-cli","ping"]
@@ -24,7 +26,10 @@ services:
       timeout: 3s
       retries: 30
   api:
-    build: .
+    build:
+      context: .
+      args:
+        SOURCE_REVISION: ${SOURCE_REVISION:-unknown}
     command: ["node","dist/scripts/start-all"]
     depends_on:
       db: {condition: service_healthy}
@@ -46,7 +51,7 @@ services:
     restart: unless-stopped
     stop_grace_period: 16s
     healthcheck:
-      test: ["CMD","node","-e","fetch('http://localhost:3000/ready').then(r=>process.exit(r.ok?0:1))"]
+      test: ["CMD","node","-e","fetch('http://localhost:3000/ready?workers=1').then(r=>process.exit(r.ok?0:1))"]
       interval: 10s
       timeout: 5s
       retries: 10
@@ -60,6 +65,7 @@ services:
     volumes: ["./infra/Caddyfile:/etc/caddy/Caddyfile:ro","certs:/data"]
     depends_on:
       api: {condition: service_healthy}
+    logging: {options: {max-size: "10m", max-file: "3"}}
     restart: unless-stopped
 volumes:
   dbdata:

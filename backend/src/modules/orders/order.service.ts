@@ -9,7 +9,7 @@ const lat=z.number().min(-85.05112878).max(85.05112878),lng=z.number().min(-180)
 export const coords=z.object({lat,lng});
 export const sha=(s:string|Buffer)=>createHash('sha256').update(s).digest('hex');
 export function publicOrder(o:OrderRow):PublicOrder{
- return {id:o.id,customer_id:o.customer_id,restaurant_id:o.restaurant_id,status:o.status,total:Number(o.total),payment_status:o.payment_status,refund_status:o.refund_status,rider_id:o.assigned_rider_id,assigned_rider_id:o.assigned_rider_id,items:o.items,pickup:{lat:o.pickup_lat,lng:o.pickup_lng},delivery:{lat:o.drop_lat,lng:o.drop_lng},created_at:o.created_at,updated_at:o.updated_at,ready_at:o.ready_at,picked_up_at:o.picked_up_at,delivered_at:o.delivered_at};
+ return {id:o.id,customer_id:o.customer_id,restaurant_id:o.restaurant_id,status:o.status,total:Number(o.total),payment_status:o.payment_status,refund_status:o.refund_status,rider_id:o.assigned_rider_id,assigned_rider_id:o.assigned_rider_id,items:o.items,pickup:{lat:o.pickup_lat,lng:o.pickup_lng},delivery:{lat:o.drop_lat,lng:o.drop_lng},created_at:o.created_at,updated_at:o.updated_at,assigned_at:o.assigned_at,ready_at:o.ready_at,picked_up_at:o.picked_up_at,delivered_at:o.delivered_at};
 }
 export async function findOrder(id:string,c:pg.Pool|pg.PoolClient=pool):Promise<OrderRow>{
  const {rows:[o]}=await c.query<OrderRow>('SELECT * FROM orders WHERE id=$1',[id]);

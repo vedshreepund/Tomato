@@ -18,13 +18,25 @@ jobs:
       - run: docker compose up -d --build --scale api=2 --scale worker=2 --scale notifier=2
       - run: |
           for i in $(seq 1 60); do
-            if curl -fsS http://localhost:3000/ready; then exit 0; fi
+            if curl -fsS -m 5 'http://localhost:3000/ready?workers=1'; then exit 0; fi
             sleep 2
           done
           exit 1
       - run: RUN_INTEGRATION=1 npm test
       - run: SIM_RIDERS=100 SIM_ORDERS=300 SIM_SECONDS=120 npm run simulate
       - run: docker compose exec -T --index 1 api node dist/scripts/audit.js
+      - name: Worker readiness expires and recovers
+        run: |
+          docker compose stop worker
+          sleep 32
+          test "$(curl -sS -m 5 -o /dev/null -w '%{http_code}' 'http://localhost:3000/ready?workers=1')" = 503
+          curl -fsS -m 5 http://localhost:3000/ready
+          docker compose start worker
+          for i in $(seq 1 30); do
+            if curl -fsS -m 5 'http://localhost:3000/ready?workers=1'; then exit 0; fi
+            sleep 2
+          done
+          exit 1
       - name: Readiness fails promptly during Redis outage
         run: |
           docker compose stop redis

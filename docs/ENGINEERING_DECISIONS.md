@@ -29,7 +29,7 @@ Example connection budget AWS four application children ×6 pool max + three LIS
 
 Location keys shared across fleet with hash tag; cluster placement enables multi-key Lua atomicity but creates hotspot at one hash slot. Partition by delivery region if profiling indicates saturation; query neighboring cells across boundary, keep rider membership movements consistent, reconcile missing/duplicate telemetry, always keep final assignment invariants in PG. Limit and prune candidate sets; compare search accuracy under dense stale/offline population. Current bounded pruning can leave more stale members than one call removes, so monitor cleanup/candidate quality. Use server clocks synchronized.
 
-Batch planner exact at two orders, greedy when more. Candidate cap and shortlist reduce CPU; route feasibility is computed from snapshots before transaction so best effort, final check confirms number/identity of active order not every GPS change. No optimizer minimizing global fleet delay. To improve use measured traffic/road data, pickup readiness forecast, driver acceptance probability, route incremental cost and fairness, avoid sacrificing oldest orders or capacity for score.
+Batch planner exact at two orders, greedy when more. The GEO search bounds candidate count. One batched location lookup covers riders with one pending or active order. The reservation checks the existing order identity and status again. GPS can change after the snapshot. No optimizer minimizing global fleet delay. To improve use measured traffic/road data, pickup readiness forecast, driver acceptance probability, route incremental cost and fairness, avoid sacrificing oldest orders or capacity for score.
 
 ## 3. Incidents considered and engineering responses
 

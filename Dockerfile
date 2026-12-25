@@ -13,6 +13,8 @@ FROM node:22-bookworm-slim AS runtime
 WORKDIR /app
 COPY package*.json ./
 RUN npm ci --omit=dev
+ARG SOURCE_REVISION=unknown
+LABEL org.opencontainers.image.revision=$SOURCE_REVISION
 COPY --from=build /app/dist ./dist
 RUN chmod -R a+rX /app/dist
 USER node

@@ -56,6 +56,14 @@ function sentences({order,tracking}:FactContext,intent:Intent){
  };
  return [...new Set([extra[intent],states[order.status],reason,eta])];
 }
+// The service has one configured provider per process. Never cache order facts.
+let limitedUntil=0;
+export const supportCounts={model:0,template:0,throttled:0,cooldown:0};
+export function retryDelayMs(header:string|null,now=Date.now()){
+ const seconds=header?.trim();
+ const ms=!seconds?NaN:/^\d+(\.\d+)?$/.test(seconds)?Number(seconds)*1000:Date.parse(seconds)-now;
+ return Number.isFinite(ms)?Math.min(300000,Math.max(1000,ms)):30000;
+}
 export async function answerSupport({question,tool,config}:{question:string;tool:(name:'get_order_context')=>Promise<FactContext>;config:AIConfig}){
  let intent=localIntent(question);
  const signal=AbortSignal.timeout(config.timeoutMs??6000);
@@ -68,7 +76,14 @@ export async function answerSupport({question,tool,config}:{question:string;tool
    method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+config.apiKey},signal,
    body:JSON.stringify({model:config.model,temperature:0,messages,...options})
   });
-  if(!response.ok)throw new Error('http_'+response.status);
+  if(!response.ok){
+   if(response.status===429){
+    supportCounts.throttled++;
+    limitedUntil=Math.max(limitedUntil,Date.now()+retryDelayMs(response.headers.get('retry-after')));
+   }
+   await response.body?.cancel().catch(()=>{});
+   throw new Error('http_'+response.status);
+  }
   const message=(await response.json()).choices?.[0]?.message;
   if(!message)throw Error('missing_message');
   return message;
@@ -78,7 +93,8 @@ export async function answerSupport({question,tool,config}:{question:string;tool
   console.warn(JSON.stringify({event:'support_provider_failure',code}));
  }
  let called=false;
- if(config.apiKey&&config.model)try{
+ if(config.apiKey&&config.model&&Date.now()<limitedUntil)supportCounts.cooldown++;
+ else if(config.apiKey&&config.model)try{
   const message=await complete({tools:[{type:'function',function:{name:'get_order_context',description:'Get authorized order facts',parameters:{type:'object',properties:{intent:{type:'string',enum:intents}},required:['intent'],additionalProperties:false}}}],
    tool_choice:{type:'function',function:{name:'get_order_context'}}});
   const call=message.tool_calls?.[0];
@@ -106,6 +122,7 @@ export async function answerSupport({question,tool,config}:{question:string;tool
   if(remaining.size)throw Error();
   answer=reply;source='model';
  }catch(e){failure(e)}
+ supportCounts[source]++;
  return {answer,source,intent,delay_reason:classifyDelay(order,tracking),order_id:order.id,status:order.status,
   eta_seconds:['CANCELLED','DELIVERED'].includes(order.status)?null:tracking.eta_seconds,
   grounded:true,tool_calls:[{name:'get_order_context',order_id:order.id}]};

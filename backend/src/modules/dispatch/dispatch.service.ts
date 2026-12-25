@@ -2,7 +2,7 @@ import type pg from 'pg';
 import { pool,tx,enqueue,recordEvent } from '../../db/index.js';
 import { env } from '../../config/env.js';
 import {batchFits} from '../riders/route.algorithm.js';
-import { getLocation,nearestOnline,isOnline,type Candidate } from '../riders/location.service.js';
+import { batchOrigins,nearestOnline,isOnline,type Candidate } from '../riders/location.service.js';
 import { fail } from '../../middleware/http.js';
 import { publicOrder } from '../orders/order.service.js';
 import { retryDelay } from './retry.js';
@@ -20,29 +20,49 @@ export async function prepareCandidates(job:JobRow):Promise<Candidate[]>{
  const surge=!!pressure.rowCount,{radius,detour}=pressurePolicy(surge);
  const candidates=(await nearestOnline(o.pickup_lat,o.pickup_lng,radius,job.payload.search_limit??500)).map(c=>({...c,surge}));
  if(env.ROUTE_BATCHING==='false'||!candidates.length)return candidates;
- const active=await pool.query<OrderRow>(`SELECT id,status,assigned_rider_id,pickup_lat,pickup_lng,drop_lat,drop_lng FROM orders
- WHERE assigned_rider_id=ANY($1::uuid[]) AND status IN ('READY','PICKED_UP')`,[candidates.map(c=>c.id)]);
- const busy=new Map(active.rows.map(a=>[a.assigned_rider_id,a]));
- const permitted=new Set<string>();
- const shortlist=candidates.filter(c=>busy.has(c.id)).slice(0,16);
- await Promise.all(shortlist.map(async c=>{
-  const origin=await getLocation(c.id);
-  if(origin&&batchFits(origin,busy.get(c.id)!,o,detour))permitted.add(c.id);
+ // Include pending pickups in the same route budget as accepted orders.
+ const existing=await pool.query<OrderRow>(`SELECT id,status,assigned_rider_id,pickup_lat,pickup_lng,drop_lat,drop_lng FROM orders
+ WHERE assigned_rider_id=ANY($1::uuid[]) AND status IN ('READY','PICKED_UP')
+ UNION ALL
+ SELECT o.id,o.status,f.rider_id,o.pickup_lat,o.pickup_lng,o.drop_lat,o.drop_lng
+ FROM offers f JOIN orders o ON o.id=f.order_id
+ WHERE f.rider_id=ANY($1::uuid[]) AND f.status='PENDING' AND o.status='READY'`,[candidates.map(c=>c.id)]);
+ const busy=new Map<string,OrderRow|null>();
+ for(const row of existing.rows){
+  const id=row.assigned_rider_id!;
+  busy.set(id,busy.has(id)?null:row);
+ }
+ const ids=[...busy.keys()].filter(id=>busy.get(id));
+ const origins=await batchOrigins(ids);
+ const compatible=new Map<string,OrderRow>();
+ ids.forEach((id,i)=>{
+  const origin=origins[i],first=busy.get(id)!;
+  if(origin&&batchFits(origin,first,o,detour))compatible.set(id,first);
+ });
+ return candidates.filter(c=>!busy.has(c.id)||compatible.has(c.id)).map(c=>({
+  ...c,batchOrder:compatible.get(c.id)?.id,batchStatus:compatible.get(c.id)?.status
  }));
- return candidates.filter(c=>!busy.has(c.id)||permitted.has(c.id)).map(c=>({...c,batchOrder:busy.get(c.id)?.id}));
 }
 async function dispatch(c:pg.PoolClient,o:OrderRow,candidates:Candidate[],job:JobRow){
  if(o.status!=='READY'||o.assigned_rider_id)return;
  if((await c.query("SELECT 1 FROM offers WHERE order_id=$1 AND status='PENDING'",[o.id])).rowCount)return;
  const {rows:recent}=await c.query<{rider_id:string}>("SELECT DISTINCT rider_id FROM offers WHERE order_id=$1 AND created_at>clock_timestamp()-interval '90 seconds'",[o.id]);
  const skip=new Set(recent.map(x=>x.rider_id));
- const ids=candidates.map(x=>x.id).filter(id=>!skip.has(id));
+ const eligible=candidates.filter(x=>!skip.has(x.id));
+ const ids=eligible.map(x=>x.id);
  const {rows:[r]}=ids.length?await c.query<RiderRow>(`SELECT r.* FROM unnest($1::uuid[]) WITH ORDINALITY AS candidate(id,position)
   JOIN riders r ON r.id=candidate.id WHERE r.active_load+r.reserved_load<r.capacity
-  AND (NOT $2::boolean OR (r.reserved_load=0 AND ((r.active_load=0 AND ($3::uuid[])[candidate.position::int] IS NULL)
-  OR (r.active_load=1 AND EXISTS(SELECT 1 FROM orders existing WHERE existing.id=($3::uuid[])[candidate.position::int]
-  AND existing.assigned_rider_id=r.id AND existing.status IN ('READY','PICKED_UP'))))))
-  ORDER BY candidate.position LIMIT 1 FOR UPDATE OF r SKIP LOCKED`,[ids,env.ROUTE_BATCHING==='true',candidates.filter(x=>!skip.has(x.id)).map(x=>x.batchOrder??null)]):{rows:[]};
+  AND (NOT $2::boolean OR
+   (r.active_load+r.reserved_load=0 AND ($3::uuid[])[candidate.position::int] IS NULL)
+   OR (r.active_load+r.reserved_load=1 AND EXISTS(
+    SELECT 1 FROM orders existing WHERE existing.id=($3::uuid[])[candidate.position::int]
+    AND existing.status=($4::text[])[candidate.position::int]
+    AND ((r.active_load=1 AND existing.assigned_rider_id=r.id)
+      OR (r.reserved_load=1 AND EXISTS(SELECT 1 FROM offers pending
+        WHERE pending.order_id=existing.id AND pending.rider_id=r.id AND pending.status='PENDING'
+        AND pending.expires_at>clock_timestamp()))))))
+  ORDER BY candidate.position LIMIT 1 FOR UPDATE OF r SKIP LOCKED`,[ids,env.ROUTE_BATCHING==='true',
+   eligible.map(x=>x.batchOrder??null),eligible.map(x=>x.batchStatus??null)]):{rows:[]};
  if(r){
   await c.query('UPDATE riders SET reserved_load=reserved_load+1 WHERE id=$1',[r.id]);
   const {rows:[offer]}=await c.query<OfferRow>(`INSERT INTO offers(order_id,rider_id,expires_at)

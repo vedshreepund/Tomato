@@ -137,19 +137,22 @@ npm.cmd run test:dashboard
 
 The standard test command skips live-dependency tests unless enabled. The phase runner uses isolated Docker networks; the dashboard suite requires Chrome plus disposable local PostgreSQL and Redis. The [testing guide](docs/TESTING_AND_EVALUATION.md) explains the CI matrix and live checks.
 
-A local verification sample recorded in the repository's existing engineering notes:
+Local verification on 25 December 2026 used isolated PostgreSQL 16 and Redis 7 containers.
 
 | Test | Recorded result |
 |---|---:|
-| Tests including integration | 28 passed |
+| Tests including integration | 32 passed across two test invocations |
 | Orders / moving riders | 300 / 100 |
-| Order submission window | 120 seconds |
-| Delivered / total duration including drain | 300 / 126 seconds |
-| Measured assignment latency p50 / p95 / p99 | 469 / 619 / 721 ms |
+| Submission window | 120 seconds |
+| Assigned / delivered at the window | 300 / 294 |
+| Delivered after drain | 300 |
+| Additional time to last delivery | 2.189 seconds |
+| Server assignment latency P50 / P95 / P99 | 472 / 881 / 1295 ms |
+| Tracked streams completed | 10 / 10 |
 | Simulator errors / failed pings / audit violations | 0 / 0 / 0 |
 | Maximum observed rider load | 2 |
 
-These are previously recorded local results, not a fresh run on the current commit or a live AWS benchmark. The deployment logs on 25 December 2026 confirmed HTTP 200 readiness, API startup, running workers and retained PostgreSQL, Redis and Caddy after a targeted application redeployment. Run the documented regression and live verification steps before claiming new results.
+The simulator measures assignment using database timestamps returned by the API. These local results use short synthetic service times. Run the [deployment checks](docs/DEPLOYMENT_RUNBOOK.md) after a release to verify AWS separately. The optional worker probe is `GET /ready?workers=1`.
 
 ## Configuration and deployment
 

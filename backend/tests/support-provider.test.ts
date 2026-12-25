@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {answerSupport} from '../../ai/support.js';
+import {answerSupport,retryDelayMs,supportCounts} from '../../ai/support.js';
 
 test('provider selects intent while the authorized tool supplies all order facts',async t=>{
  const requests:{url:string;init?:RequestInit}[]=[];
@@ -42,4 +42,21 @@ test('provider selects intent while the authorized tool supplies all order facts
   await new Promise(resolve=>setTimeout(resolve,15));init?.signal?.throwIfAborted();return new Response();
  });
  assert.equal((await answerSupport({...input,config:{...input.config,timeoutMs:5}})).source,'template');
+});
+
+test('provider Retry-After suppresses repeat calls but reloads authorized facts',async t=>{
+ assert.equal(retryDelayMs('2'),2000);
+ assert.equal(retryDelayMs('9999'),300000);
+ assert.equal(retryDelayMs(null),30000);
+ assert.equal(retryDelayMs('Thu, 01 Jan 1970 00:00:05 GMT',0),5000);
+ let calls=0;
+ t.mock.method(globalThis,'fetch',async()=>{calls++;return new Response(null,{status:429,headers:{'Retry-After':'3'}})});
+ for(const id of ['first','second']){
+  const answer=await answerSupport({question:'Where is it?',config:{apiKey:'fixture',model:'test'},
+   tool:async()=>({order:{id,status:'PLACED',payment_status:'PAID',rider_id:null},tracking:{eta_seconds:null,rider_online:false}})});
+  assert.equal(answer.order_id,id);
+  assert.equal(answer.source,'template');
+ }
+ assert.equal(calls,1);
+ assert.equal(supportCounts.cooldown,1);
 });

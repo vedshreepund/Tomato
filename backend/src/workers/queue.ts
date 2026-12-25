@@ -40,6 +40,7 @@ class Wakeup{
 }
 export async function runQueue(queue:Queue,concurrency:number,handler:(job:JobRow)=>Promise<unknown>,kind?:string){
  let running=true,listener:pg.Client|undefined,reconnectTimer:NodeJS.Timeout|undefined;
+ let nextHeartbeat=0;
  const wakeup=new Wakeup();
  let connecting=false;
  function retryListen(){if(running&&!reconnectTimer)reconnectTimer=setTimeout(()=>{reconnectTimer=undefined;void listen();},5000);}
@@ -62,6 +63,13 @@ export async function runQueue(queue:Queue,concurrency:number,handler:(job:JobRo
    const version=wakeup.generation;
    try{
     const jobs=await claimJobs(queue,concurrency,kind);
+    if(Date.now()>=nextHeartbeat){
+     // Publish progress from the polling loop so a stalled handler cannot renew it.
+     await pool.query(`INSERT INTO worker_health(kind,last_poll) VALUES($1,clock_timestamp())
+      ON CONFLICT(kind) DO UPDATE SET last_poll=clock_timestamp()`,[kind??queue])
+      .catch(e=>log('warn','worker_heartbeat_failed',{message:errorMessage(e)}));
+     nextHeartbeat=Date.now()+5000;
+    }
     if(jobs.length){
      await Promise.all(jobs.map(async j=>{
       const renew=setInterval(()=>void pool.query(`UPDATE ${queue} SET lease_until=now()+interval '45 seconds' WHERE id=$1 AND lease_token=$2 AND completed_at IS NULL AND lease_until>now()`,[j.id,j.lease_token]).catch(e=>log('warn','lease_renew_failed',{message:errorMessage(e)})),15000);

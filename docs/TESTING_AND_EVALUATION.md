@@ -100,13 +100,9 @@ $env:PAYMENT_WEBHOOK_SECRET = "whsec_aiopen_r2_test"
 npm.cmd run simulate
 ```
 
-Algorithm: seed 5 restaurants/20 customers and desired riders capacity 2; offset rider positions randomly, moving pings every 5s with concurrency up to 30. Submit orders paced across window (bounded concurrent work 20), each place -> HMAC pay -> restaurant ACCEPTED -> READY. Riders poll offers with bounded parallelism (30), each unseen offer accepted, track accepted IDs, dispatch latency and active observed counters; simulated pickup/drop sleeps ~700–1200ms and ~700–1500ms in short mode, respectively. Realistic mode via SIM_REALISTIC=1 randomizes destinations and lengthens service times, drain deadline longer. The word realistic means rougher synthetic behavior, not actual road/restaurant timings. Poll cycle sleeps ~350ms plus request time; pings sleep 5s plus batch duration. Note one synthetic rider can have multiple in-flight API transitions allowed by capacity.
+The simulator seeds five restaurants, up to 100 customers and capacity-two riders before starting the window. Use SIM_LAT and SIM_LNG to select a separate pickup area for each run. The default coordinates are 26.2183, 78.1828. Each order goes through placement, signed payment, kitchen acceptance and READY. The rider loop ignores unrelated offers. Location updates target five-second intervals. Each of the three loops has a concurrency bound of 20. At most ten customer streams must observe a location and a terminal snapshot without coordinates.
 
-Report JSON:
-- orders_requested, orders_created, assigned, delivered, riders
-- max_observed_rider_load, assignment_ms (p50/p95/p99)
-- ping_failures, errors and examples
-- duration_seconds incl seed/submission/drain.
+The window object records client completions at the requested duration. The final object includes drain. The assignment_ms distribution uses server assigned_at minus ready_at with nearest-rank percentiles and rejects missing timestamps. drain_ms ends at the final delivery response. duration_seconds includes shutdown after delivery. Monitor GPS latency, ping_failures, streams, tracked and errors. SIM_REALISTIC=1 varies destinations and extends pickup and delivery times. Two consecutive unhealthy worker probes or five request failures stop new work. Monitor host resources separately during a remote run.
 
 Nonzero exit on simulator errors, failed pings or delivered != requested. Local observed capacity can overlap HTTP completion; authoritative SQL audit checks persisted counters. Run on isolated evaluation dataset; old online actors can steal offers, test data persists and can perturb future tests. Use test-specific fixtures/reviews, never indiscriminately truncate live tables.
 
@@ -170,7 +166,7 @@ Manual live AI: sign in synthetic customer, place order, ask support. Inspect re
 
 ## 8. Measured evidence and limits
 
-Repository's existing README recorded 28 local tests passing incl integration; 300 orders/100 moving riders over 120s, 300 delivered, 126s including drain; assignment 469/619/721ms p50/p95/p99, maximum observed rider load 2, zero simulator errors/ping failures/audit violations. Existing architecture notes reported EXPLAIN used events_order_idx and order_ready_age; small table kitchen sequential scan was plausible. These are historical local observations from repository notes. New tests were not run solely for documentation generation. Do not treat as new measurement or sustained 50k/day certification.
+See the README for a dated isolated run. Repeat the workload after deployment before making performance claims for AWS.
 
 Deployment evidence from operator terminal: PostgreSQL 16 accepted connections, Redis PONG, 17 tables, four migrations recorded (001_initial.sql, 002_hardening.sql, 003_recovery.sql, 004_customer.sql), Caddy obtained TLS certificate, public /ready 200 and HTTP redirect 308. Idle baseline ~2.9GiB available of 3.7GiB RAM, ~20GiB free disk (17% used). Targeted GPS fix deployed and worker startup + HTTP 200 logged 25 December 2026. Dockerfile permission correction exists in reviewed Git commit 1498c6a; verify the deployment after pushing, because GitHub commit is not automatically EC2 image. No independently recorded AWS load measurement included here.
 

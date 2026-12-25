@@ -307,3 +307,11 @@ docker compose --env-file .env.production -f compose.production.yaml up -d --bui
 
 This is a template, not evidence of deployed HA. Plan migration compatibility, multi-AZ data services/failover, health-based load balancing and graceful rolling updates, alerts, restore exercises, capacity and security tests, provider and account lifecycle before real traffic. Multiple containers on same VM do not protect against VM failure. EC2 evaluation URL can use a static IP or custom domain at extra cost; current hostname is IP-derived and changes when IP changes. Billing continues while instance runs; storage/public addresses can still incur charges; retire evaluation deliberately after submitting and exporting needed data.
 
+
+## Worker health and release checks
+
+Run migrations before starting consumers. Migration 005 adds one heartbeat row per queue kind. A successful polling loop updates its timestamp at most once every five seconds. GET /ready checks PostgreSQL and Redis. GET /ready?workers=1 additionally requires dispatch, expiry and notification activity in the past 30 seconds. The AWS container health check uses this stricter probe. Monitor the probe externally and alert on sustained queue age. Docker health status alone does not restart a stalled process.
+
+Build from a clean LF checkout. Set SOURCE_REVISION to the output of git rev-parse HEAD before building compose.aws.yaml. Check the resulting org.opencontainers.image.revision label and image digest when recording the release. The label is operator supplied. Compare the dist manifest if provenance is uncertain. Keep existing migration bytes and stored checksums immutable. All four AWS services have bounded log rotation on recreation.
+
+For a recovery drill, restore a custom-format pg_dump to a new isolated database with pg_restore --exit-on-error. Compare migration checksums and order counts, then run the invariant audit against the restored database. Keep real data within authorized infrastructure. Monitor evaluation actor creation and pending mock refunds, preserve evaluator hooks while judging and retire the public evaluation environment after judging with owner approval.

@@ -28,9 +28,15 @@ const origins=env.CORS_ORIGIN==='*'?'*':env.CORS_ORIGIN.split(',').map(x=>x.trim
 app.use(requestId,requestMetrics,helmet({referrerPolicy:{policy:'strict-origin-when-cross-origin'},contentSecurityPolicy:{directives:{'img-src':["'self'",'data:','https://tile.openstreetmap.org']}}}),cors({origin:origins}));
 app.get('/api/config',(_req,res)=>res.json({evaluation:env.ENABLE_EVAL==='true'}));
 app.get('/health',(_req,res)=>{res.json({status:'ok'});});
-app.get('/ready',async(_req,res)=>{
+app.get('/ready',async(req,res)=>{
  try{
   await bounded(Promise.all([pool.query('SELECT 1'),redisOp(()=>redis.ping())]),env.READY_TIMEOUT_MS,'readiness');
+  if(req.query.workers==='1'){
+   const {rowCount}=await bounded(pool.query(`SELECT kind FROM worker_health
+    WHERE kind IN ('DISPATCH','EXPIRE','notification_jobs')
+    AND last_poll>clock_timestamp()-interval '30 seconds'`),env.READY_TIMEOUT_MS,'worker readiness');
+   if(rowCount!==3)throw Error('Worker unavailable');
+  }
   res.json({status:'ready'});
  }catch{throw new ApiError(503,'NOT_READY','Dependency unavailable');}
 });

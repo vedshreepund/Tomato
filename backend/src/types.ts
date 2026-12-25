@@ -14,7 +14,7 @@ export interface OrderRow{version?:number;
 export interface PublicOrder{
  id:string;customer_id:string;restaurant_id:string;status:OrderStatus;total:number;payment_status:'PENDING'|'PAID';refund_status:RefundStatus;
  rider_id:string|null;assigned_rider_id:string|null;items:OrderItem[];pickup:Point;delivery:Point;
- created_at:Date;updated_at:Date;ready_at:Date|null;picked_up_at:Date|null;delivered_at:Date|null;
+ created_at:Date;updated_at:Date;assigned_at?:Date|null;ready_at:Date|null;picked_up_at:Date|null;delivered_at:Date|null;
 }
 export type TrackingPayload=Omit<PublicOrder,'items'> & {version?:number;rider_location:Point & {timestamp:number}|null;rider_online:boolean;eta_seconds:number|null;eta_method:'distance_estimate';timestamp:number};
 export interface RiderRow{id:string;capacity:number;active_load:number;reserved_load:number}

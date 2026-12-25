@@ -1,0 +1,2 @@
+backend/src/db/migrations/*.sql text eol=lf
+scripts/start-all text eol=lf
