@@ -1,16 +1,73 @@
-# Tomato Dispatch
+<div align="center">
 
-[GitHub Actions](https://github.com/vedshreepund/Tomato/actions) · [OpenAPI contract](backend/src/openapi.json) · [Design walkthrough](ARCHITECTURE_WALKTHROUGH.md)
+# Tomato
 
-Tomato matches paid, ready orders to nearby riders. Customers follow delivery over SSE. Restaurants manage their menu and kitchen queue. Riders share GPS and accept or reject offers. Administrators provision accounts, review delays and confirm external refunds.
+**Real-time food delivery dispatch, built around correctness under concurrency.**
 
-**Deployment status** — AWS Singapore configuration is included. No public URL or live benchmark has been verified. Local endpoints are [dashboard](http://localhost:3000/), [API docs](http://localhost:3000/docs), [OpenAPI JSON](http://localhost:3000/openapi.json) and [readiness](http://localhost:3000/ready).
+An asynchronous, location-aware backend with transactional rider assignment, signed payments, live tracking, route batching and grounded AI support.
 
-## Run on Windows
+[Live deployment](https://3-110-155-2.sslip.io/) · [API documentation](https://3-110-155-2.sslip.io/docs) · [Readiness](https://3-110-155-2.sslip.io/ready) · [CI](https://github.com/vedshreepund/Tomato/actions)
 
-Use Node 22.18+ and Docker Desktop with Linux containers. From the repository root in PowerShell, run the following once. Existing local settings are preserved.
+![TypeScript](https://img.shields.io/badge/TypeScript-3178C6?logo=typescript&logoColor=white)
+![Node.js](https://img.shields.io/badge/Node.js-22-339933?logo=node.js&logoColor=white)
+![PostgreSQL](https://img.shields.io/badge/PostgreSQL-16-4169E1?logo=postgresql&logoColor=white)
+![Redis](https://img.shields.io/badge/Redis-7-DC382D?logo=redis&logoColor=white)
+![Docker](https://img.shields.io/badge/Docker-2496ED?logo=docker&logoColor=white)
+
+</div>
+
+## Problem
+
+At a design target of 50,000 orders per day in one city, the difficult part of delivery is not simply creating an order. It is making the right assignment even when payments, kitchen updates, rider movements, retries and customer tracking arrive concurrently.
+
+Tomato enforces three central business invariants: **one current assignment per order, no rider load above capacity, and no restaurant acceptance before a verified payment.** PostgreSQL is the source of truth for business state; Redis is the fast location and event plane. Rider selection happens in a durable queue worker, never in the order-status HTTP request.
+
+This is an evaluation-ready system, not a certified production service or real payment processor. The workload target is a design requirement, not a claim of verified 50,000-order daily throughput.
+
+## Engineering highlights
+
+| Capability | Implementation |
+|---|---|
+| Orders and pricing | Strict lifecycle, transactional idempotency, server-side menu price snapshots, serviceability checks |
+| Security | JWT role/ownership checks, bcrypt, Zod, CORS and Helmet, Redis-backed rate limits, guarded production configuration |
+| Dispatch | PostgreSQL queue, leases, row locks, partial unique indexes, capacity reservations, offer expiration and rejection |
+| Locations | Redis GEO, freshness sorted set, atomic Lua updates and pruning, 60-second offline detection, clock-skew tolerance |
+| Reliability | Bounded retries with jitter and alerts, isolated notification queue, LISTEN/NOTIFY with fallback polling, recovery before pickup |
+| Tracking | Authorized SSE, grouped subscriptions, batched reads, dirty-flag refresh, heartbeat, backpressure handling, route-aware ETA |
+| Payments | Raw-body HMAC validation, replay-safe event processing, capture identity, refund requests and external refund receipts |
+| AI support | Read-only authorized tool, evidence-based delay classification, validated model wording and deterministic fallback |
+| Efficiency | Two-order route batching, configurable surge-aware search radius and detour policy, index-backed queries, bounded pools |
+| Engineering | TypeScript, migration checksums, structured logs, metrics, SQL invariant audit, CI and load simulator |
+| Interfaces | Customer, restaurant, rider and administrator dashboards; OpenAPI and Swagger UI |
+
+## Architecture
+
+```mermaid
+flowchart LR
+    U["Browser / API clients"] --> E["Caddy / Nginx"]
+    E --> A["Express API + SSE"]
+    A --> P[("PostgreSQL: business state")]
+    A --> R[("Redis: GEO, freshness, quotas")]
+    A --> M["Optional model provider"]
+    P --> D["Dispatch and expiry workers"]
+    D --> R
+    D --> P
+    P --> N["Notification worker"]
+    N --> R
+    R -->|Pub/Sub invalidation| A
+    K["Maintenance"] --> P
+    K --> R
+```
+
+The AWS deployment uses one EC2 instance in Mumbai and four containers: Caddy, the application (supervised API, dispatch, notifications and maintenance), PostgreSQL and Redis. The local Compose architecture also supports separately scaled API and worker containers behind Nginx. See the [architecture walkthrough](ARCHITECTURE_WALKTHROUGH.md) for the actual concurrency model and [deployment runbook](docs/DEPLOYMENT_RUNBOOK.md) for the topology differences.
+
+## Quick start
+
+Requires Node.js 22.18+ (Node 22 is used in CI and Docker), Git, and Docker with Compose. On Windows use Docker Desktop in Linux-container mode. The root directory contains the package manifest, Dockerfile and Compose files.
 
 ```powershell
+git clone https://github.com/vedshreepund/Tomato.git
+cd Tomato
 npm.cmd ci
 if (!(Test-Path .env)) {
   $secret = node -e "console.log(require('node:crypto').randomBytes(48).toString('hex'))"
@@ -21,64 +78,54 @@ npm.cmd run build
 node --env-file=.env dist/scripts/start-all
 ```
 
-Leave that terminal running. The supervisor applies migrations once and starts separate API, dispatch, notification and maintenance children. Ctrl+C stops them. To stop the data services, run `docker compose stop postgres redis`. To run the entire local stack in Docker instead, stop the supervisor and use `docker compose up -d --build`.
+Leave this terminal running. The supervisor migrates the schema before launching children. Alternatively, stop the supervisor and run `docker compose up -d --build` to use the all-Docker topology. Do not run both topologies on the same ports.
 
-### Walkthrough accounts
+Open:
 
-In a second terminal set a private DEMO_ADMIN_PASSWORD of at least 16 characters, then seed the demo accounts. Preserve this password for future runs.
+- [Dashboard](http://localhost:3000/), [demo console](http://localhost:3000/demo.html)
+- [Swagger UI](http://localhost:3000/docs), [OpenAPI JSON](http://localhost:3000/openapi.json)
+- [Liveness](http://localhost:3000/health), [readiness](http://localhost:3000/ready)
+- [Metrics](http://localhost:3000/metrics) (admin authorization required in production)
+
+### Try the complete lifecycle
+
+In a second PowerShell terminal, seed only a disposable evaluation environment:
 
 ```powershell
-$env:DEMO_ADMIN_PASSWORD = [System.Net.NetworkCredential]::new('', (Read-Host 'Admin password' -AsSecureString)).Password
+$env:DEMO_ADMIN_PASSWORD = [System.Net.NetworkCredential]::new('', (Read-Host 'Private admin password' -AsSecureString)).Password
 node --env-file=.env dist/scripts/demo.js
+Remove-Item Env:DEMO_ADMIN_PASSWORD
 ```
 
-| Role | Demo email | Password |
+| Role | Local evaluation email | Local evaluation password |
 |---|---|---|
 | Customer | customer@tomato.example | TomatoDemo2026! |
 | Restaurant | restaurant@tomato.example | TomatoDemo2026! |
 | Rider | rider@tomato.example | TomatoDemo2026! |
-| Admin | admin@tomato.example | Private value set at seeding |
+| Admin | admin@tomato.example | The private value entered above |
 
-Use separate browser profiles. Log in at the root. Send rider coordinates near 19.8762, 75.3433 and keep sending every five seconds. GPS requires localhost or HTTPS. For simulated locations use the manual fields. Place an order, click **Pay now** in evaluation mode, accept in the kitchen and mark ready. Accept the rider offer within 30 seconds. Watch **Track live** while the rider picks up and delivers. Open **Past** for the timeline. Use synthetic data only.
+These are synthetic demo credentials, not real administrator credentials. Use separate browser profiles or windows with separate session storage. Send rider coordinates near `19.8762, 75.3433`, then keep the rider online. As a customer select a menu item and delivery pin, place an order and pay in evaluation mode. As restaurant accept and mark ready; as rider accept within 30 seconds, pick up and deliver. In the customer dashboard open **Track live**, then ask support where the order is or why it is late. Check Past for the timeline.
 
-The optional evaluation console is at `/demo.html`. Public self-registration creates customers. Administrators provision other roles. Evaluation actors require no email.
+## API at a glance
 
-## API and payments
+| Method | Endpoint | Purpose |
+|---|---|---|
+| POST | /api/auth/login | Obtain JWT |
+| POST | /api/orders | Idempotent order creation |
+| POST | /api/orders/:id/status | Authorized state transition |
+| GET | /api/orders/:id | Current order |
+| POST | /api/riders/:id/location | Location heartbeat |
+| GET | /api/riders/:id/offers | Pending unexpired offers |
+| POST | /api/riders/:id/offers/:offerId/accept | Atomic assignment |
+| POST | /api/riders/:id/offers/:offerId/reject | Release reservation and requeue |
+| GET | /api/orders/:id/track | Live SSE |
+| POST | /api/payments/webhook | Verify and apply signed payment |
+| POST | /api/support/ask | Read-only grounded support |
+| POST | /api/eval/actors | Evaluation-only synthetic actors |
 
-Send the JWT as `Authorization: Bearer <token>`. All API errors use `{error:{code,message,details?,request_id}}`. The [contract](backend/src/openapi.json) includes request and response examples.
+JWTs are sent as `Authorization: Bearer <token>`. The order endpoint requires `Idempotency-Key`; the webhook requires `X-Signature`. The order response includes `id`, `status` and numeric `total`. The complete executable contract is [backend/src/openapi.json](backend/src/openapi.json). See [API reference and examples](docs/API_AND_INTEGRATION.md) for request bodies, roles, errors and a runnable Node smoke test.
 
-* POST /api/orders requires a unique Idempotency-Key per customer and intended order. Retrying identical normalized items and coordinates returns the original order. A changed payload with that key returns 409. Totals come from integer menu prices and are returned as numbers in major currency units.
-* For POST /api/payments/webhook send the original JSON bytes and X-Signature `t=<unix>,v1=<hex>`. Compute HMAC-SHA256 over the timestamp, a period and the exact body. The evaluation key is `whsec_aiopen_r2_test`. Invalid signatures and timestamps outside five minutes return 401. An identical valid event returns 200 with duplicate=true and has no second effect. Conflicting reuse returns 409.
-* To simulate a payment locally, use `node --env-file=.env dist/scripts/pay.js FULL_UUID AMOUNT`. Copy the full UUID from order details. The short card label is for display.
-* A paid cancellation or extra capture requires a refund. Confirm only after an external refund succeeds. There is no real settlement integration.
-
-## Configuration
-
-Use [.env.example](.env.example) for local evaluation. Never commit credentials or share an evaluation database with real customers.
-
-| Variables | Meaning |
-|---|---|
-| NODE_ENV, ENABLE_EVAL | evaluation and true enable actor seeding and test payments. Production rejects these hooks and the public test secret. |
-| DATABASE_URL, REDIS_URL | Direct PostgreSQL URL for LISTEN and NOTIFY, and Redis with GEO and noeviction |
-| JWT_SECRET, PAYMENT_WEBHOOK_SECRET | Independent signing keys. Use random private values outside evaluation. |
-| PORT, CORS_ORIGIN, TRUST_PROXY_HOPS | 3000 locally, allowed origins, 0 direct or 1 behind the supplied proxy |
-| ROUTE_BATCHING, PREP_MINUTES | true, 15 minutes |
-| SURGE_MIN_WAITING, SURGE_AGE_SECONDS | 5 waiting orders and oldest ready for at least 30 seconds |
-| DISPATCH_RADIUS_KM, OFFER_TIMEOUT_SECONDS, RIDER_OFFLINE_SECONDS | 10 km, 30 s, 60 s |
-| WORKER_CONCURRENCY, NOTIFY_CONCURRENCY, DB_POOL_MAX | 8, 8, 8 locally. AWS sets 6 connections per pool. |
-| DB_STATEMENT_TIMEOUT_MS, DB_LOCK_TIMEOUT_MS | 5000 and 2000 |
-| REDIS_TIMEOUT_MS, READY_TIMEOUT_MS | 1500 and 2000 |
-| JOB_FALLBACK_POLL_MS, DISPATCH_ALERT_THRESHOLD, TRACKING_RECONCILE_MS | 5000, 5 attempts, 30000 |
-| AI_BASE_URL, AI_MODEL, AI_API_KEY | OpenAI-compatible endpoint, tool-capable model and private key. Groq example below. |
-
-```dotenv
-AI_BASE_URL=https://api.groq.com/openai/v1
-AI_MODEL=openai/gpt-oss-20b
-```
-
-Set AI_API_KEY privately and restart. The customer question and limited, authorized order facts are sent to the provider. Do not put sensitive information in a question. The model calls get_order_context and composes the reply from approved sentences. Unexpected wording or a provider failure falls back to a template. Inspect source, delay_reason and eta_seconds in POST /api/support/ask. Support cannot modify an order.
-
-## Verification
+## Verification and measured evidence
 
 ```powershell
 npm.cmd run typecheck
@@ -88,34 +135,63 @@ node scripts/verify-phase.mjs
 npm.cmd run test:dashboard
 ```
 
-The default test command skips service-dependent tests. The phase runner starts separate fresh Docker networks for integration and simulation and runs `node dist/scripts/audit.js` on both. Rebuild the image when dependencies change. The browser test needs Chrome and local development PostgreSQL and Redis. It drops only its temporary PostgreSQL schema. Use disposable Redis because it writes short-lived rider and quota data.
+The standard test command skips live-dependency tests unless enabled. The phase runner uses isolated Docker networks; the dashboard suite requires Chrome plus disposable local PostgreSQL and Redis. The [testing guide](docs/TESTING_AND_EVALUATION.md) explains the CI matrix and live checks.
 
-Local Phase 5 verification passed 28 tests including integration. With 100 moving riders and 300 orders submitted over 120 seconds, 300 were delivered in 126 seconds including drain. Assignment p50/p95/p99 were 469/619/721 ms. There were zero simulator errors, failed pings or audit violations. Observed maximum rider load was two. This is a local sample. It does not establish sustained capacity for 50,000 orders per day.
+A local verification sample recorded in the repository's existing engineering notes:
 
-## AWS Singapore deployment
+| Test | Recorded result |
+|---|---:|
+| Tests including integration | 28 passed |
+| Orders / moving riders | 300 / 100 |
+| Order submission window | 120 seconds |
+| Delivered / total duration including drain | 300 / 126 seconds |
+| Measured assignment latency p50 / p95 / p99 | 469 / 619 / 721 ms |
+| Simulator errors / failed pings / audit violations | 0 / 0 / 0 |
+| Maximum observed rider load | 2 |
 
-Use AWS CLI v2 with Lightsail permissions, OpenSSH, Node and a public GitHub revision on main. The create command incurs instance charges. Confirm the [bundle and billing](https://aws.amazon.com/lightsail/pricing/) first. No Render resources are needed.
+These are previously recorded local results, not a fresh run on the current commit or a live AWS benchmark. The deployment logs on 25 December 2026 confirmed HTTP 200 readiness, API startup, running workers and retained PostgreSQL, Redis and Caddy after a targeted application redeployment. Run the documented regression and live verification steps before claiming new results.
 
-```powershell
-aws sts get-caller-identity
-node scripts/lightsail.mjs create small_3_0
-# Wait for Ubuntu startup and AWS SSH host keys.
-node scripts/lightsail.mjs deploy
-node scripts/lightsail.mjs status
+## Configuration and deployment
+
+Local evaluation uses [.env.example](.env.example); strict production configuration starts from [.env.production.example](.env.production.example). Do not commit actual environment files. In evaluation, the prescribed mock payment secret and synthetic-actor endpoint are enabled. In production, evaluation hooks, the public test secret, wildcard CORS and weak placeholder secrets are rejected.
+
+For AWS, see [the deployment runbook](docs/DEPLOYMENT_RUNBOOK.md). It covers initial setup, targeted redeployment, rollback, the Docker permission fix, persistent volumes, backup verification and optional Lightsail automation. See [security and reliability](docs/SECURITY_AND_RELIABILITY.md) for failure modes and production limitations.
+
+## Repository guide
+
+```text
+backend/src/
+  config/           Environment validation
+  db/               Pool, Redis, transactions and SQL migrations
+  middleware/       HTTP authentication, errors and request IDs
+  modules/          Auth, menu, orders, payments, dispatch, riders,
+                    tracking, support and evaluation
+  workers/          Leased jobs, dispatch, notifications, recovery
+  observability/    Logs and Prometheus-style metrics
+  app.ts            Express composition and API wiring
+  server.ts         Runtime startup and graceful shutdown
+  openapi.json       Machine-readable contract
+backend/tests/       Unit, integration, provider and race coverage
+ai/                  Read-only tool orchestration and response validation
+frontend/            TypeScript dashboards, maps and static assets
+infra/               Caddy and Nginx configuration
+scripts/             Build, seeding, simulator, audit, cleanup and deployment
+.github/workflows/   Continuous integration
 ```
 
-Deploy uses the current committed revision, copies only the AI settings over SSH and generates private database, JWT and admin values remotely. It allows SSH from the operator's public IPv4 address and serves the API through Caddy on ports 80 and 443. By default the URL uses a public IP-based sslip.io hostname. Set PUBLIC_HOST to a domain pointed at the instance to use your own DNS. PostgreSQL and Redis stay internal. The generated administrator password is in the protected remote tomato/.env. Keep it private.
+## Detailed documentation
 
-After deployment, use the printed origin in place of the placeholder. Setting DEMO_ADMIN_PASSWORD to the remote value in your shell also checks the forwarded client IP. Use only your own verified host.
+| Document | What it explains |
+|---|---|
+| [Architecture walkthrough](ARCHITECTURE_WALKTHROUGH.md) | Data ownership, state machine, locks, queues, location, batching, recovery, ETA and scaling |
+| [API and integration](docs/API_AND_INTEGRATION.md) | Every endpoint, role policy, payload examples, evaluation contract, signed webhook and smoke script |
+| [Security and reliability](docs/SECURITY_AND_RELIABILITY.md) | Authentication, money, threat controls, race/failure cases, observability and production boundaries |
+| [Frontend and AI](docs/FRONTEND_AND_AI.md) | Role dashboards, map behavior, authorized tool loop, delay taxonomy and fallback |
+| [Deployment runbook](docs/DEPLOYMENT_RUNBOOK.md) | Local, AWS and strict production setups, backups, migrations, updates, rollback and troubleshooting |
+| [Testing and evaluation](docs/TESTING_AND_EVALUATION.md) | Tests, simulator, invariants, performance evidence, checklist and walkthrough answers |
+| [Engineering decisions](docs/ENGINEERING_DECISIONS.md) | Trade-offs, capacity planning, residual risks and next steps |
 
-```powershell
-npm.cmd run build
-node scripts/live-check.mjs https://YOUR_HOST
-node scripts/lightsail.mjs audit
-```
+## Boundaries
 
-The live check creates test data and saves verification/live-simulator.json. The audit runs in the API container. For updates, push a tested revision and rerun deploy. Check the hostname after stopping and starting the VM because the public IP may change. To retire the demo, export any needed data and delete the instance in Lightsail. Stopping it alone can still incur charges.
+A single VM is a single point of failure. Redis Pub/Sub is not a durable replay log. ETA uses geographic distance and assumptions, not traffic predictions. Real payment settlement and refund execution are outside scope. Synthetic actors and demo payments are intended for assessment only. Use authorized data and respect map tile usage policies. Map data © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright).
 
-## Limits
-
-One VM is a single point of failure. Persistent volumes are not backups. The public evaluation hooks and shared demo credentials are for a time-limited assessment. Disable them before serving real users. Location and ETA are estimates. Map tiles are supplied by [OpenStreetMap contributors](https://www.openstreetmap.org/copyright) under the [tile usage policy](https://operations.osmfoundation.org/policies/tiles/). Maps require network access. Manual coordinates remain available.
